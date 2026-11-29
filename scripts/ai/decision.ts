@@ -22,7 +22,7 @@ const BIBLE_FILE_PATH = "data/translations/KJV.json";
 const AI_ENDPOINT = "http://localhost:11434/v1/systemone";
 const MODEL_NAME = "d3:2b";
 const SAMPLE_SIZE = 20;
-const CONCURRENCY = Number.parseInt(process.env.AI_CONCURR + ENCY ?? "8", 10) || 8;
+const CONCURRENCY = Number.parseInt(process.env.AI_CONCURRENCY ?? "8", 10) || 8;
 const REQUEST_TIMEOUT_MS = 30_000;
 const PROGRESS_LOG_INTERVAL = 5;
 

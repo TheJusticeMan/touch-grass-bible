@@ -1,4 +1,5 @@
 import { pickBrowserFileText, saveBrowserFile } from "./browserFileIO";
+import type { McpServerConnection } from "@touchgrass/framework";
 import type { PlatformBridge } from "./types";
 
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -32,6 +33,9 @@ type ElectronPlatformBridge = {
   windowClose(): Promise<void>;
   windowIsMaximized?: () => Promise<boolean>;
   onWindowMaximizedChange?: (callback: (isMaximized: boolean) => void) => () => void;
+  mcpServerStart(): Promise<McpServerConnection>;
+  mcpServerStop(): Promise<void>;
+  mcpServerStatus(): Promise<McpServerConnection | null>;
 };
 
 declare global {
@@ -98,6 +102,11 @@ export function createPlatformBridge(): PlatformBridge {
       close: () => bridge.windowClose(),
       isMaximized: () => bridge.windowIsMaximized?.() ?? Promise.resolve(false),
       onMaximizedChange: cb => bridge.onWindowMaximizedChange?.(cb) ?? (() => {}),
+    },
+    mcpServer: {
+      start: () => bridge.mcpServerStart(),
+      stop: () => bridge.mcpServerStop(),
+      status: () => bridge.mcpServerStatus(),
     },
   };
 }

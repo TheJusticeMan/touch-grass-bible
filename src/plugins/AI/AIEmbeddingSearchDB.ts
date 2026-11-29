@@ -51,8 +51,16 @@ type ManifestEntry = {
   binUrl: string;
 };
 
-const MANIFEST_URLS = ["/assets/bible-embeddings-manifest.json", "/data/bible-embeddings-manifest.json", "/bible-embeddings-manifest.json"];
-const EMBEDDING_JSON_URLS = ["/assets/bible-embeddings.json", "/data/bible-embeddings.json", "/bible-embeddings.json"];
+const MANIFEST_URLS = [
+  "/assets/bible-embeddings-manifest.json",
+  "/data/bible-embeddings-manifest.json",
+  "/bible-embeddings-manifest.json",
+];
+const EMBEDDING_JSON_URLS = [
+  "/assets/bible-embeddings.json",
+  "/data/bible-embeddings.json",
+  "/bible-embeddings.json",
+];
 const EMBEDDING_BINARY_ASSETS = [
   {
     metaUrl: "/assets/bible-embeddings.meta.json",

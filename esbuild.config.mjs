@@ -46,11 +46,13 @@ function getBuildInfoModuleSource() {
 async function writeIndexHtml() {
   const isDev = !prod;
 
+  // Allow the default OpenAI endpoint and loopback ports used by local model servers.
+  const modelApiConnectSources = "https://api.openai.com http://localhost:* http://127.0.0.1:*";
   const cspContent = isDev
-    ? "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:35729 ws://127.0.0.1:35729 http://localhost:11434 http://127.0.0.1:11434; worker-src blob:;"
+    ? `default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws://localhost:35729 ws://127.0.0.1:35729 ${modelApiConnectSources}; worker-src blob:;`
     : enableExternalPlugins
-      ? "default-src 'self'; script-src 'self' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://localhost:11434 http://127.0.0.1:11434; worker-src blob:;"
-      : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' http://localhost:11434 http://127.0.0.1:11434;";
+      ? `default-src 'self'; script-src 'self' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${modelApiConnectSources}; worker-src blob:;`
+      : `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ${modelApiConnectSources};`;
 
   const output = [
     "<!doctype html>",

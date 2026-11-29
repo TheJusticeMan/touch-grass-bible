@@ -2,6 +2,19 @@
 const { app, BrowserWindow, ipcMain } = require("electron");
 const fs = require("fs").promises;
 const path = require("path");
+const { createMcpServerController } = require("./mcp-server");
+
+let mcpServerController;
+
+function getMcpServerController() {
+  if (!mcpServerController) {
+    mcpServerController = createMcpServerController({
+      assetsDirectory: path.join(__dirname, "assets"),
+      userDataDirectory: app.getPath("userData"),
+    });
+  }
+  return mcpServerController;
+}
 
 function getWindowIconPath() {
   return path.join(__dirname, "icon-512.png");
@@ -102,6 +115,10 @@ function registerPlatformHandlers() {
     const win = BrowserWindow.fromWebContents(event.sender);
     return win ? win.isMaximized() : false;
   });
+
+  ipcMain.handle("touch-grass:mcp-server-start", () => getMcpServerController().start());
+  ipcMain.handle("touch-grass:mcp-server-stop", () => getMcpServerController().stop());
+  ipcMain.handle("touch-grass:mcp-server-status", () => getMcpServerController().status());
 }
 
 const createWindow = () => {
@@ -146,4 +163,8 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
   }
+});
+
+app.on("before-quit", () => {
+  void mcpServerController?.stop();
 });

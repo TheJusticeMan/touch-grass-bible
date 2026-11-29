@@ -19,6 +19,9 @@ describe("electron platform bridge", () => {
         readTextFile: vi.fn(async (path: string) => `text:${path}`),
         writeTextFile: vi.fn(async () => undefined),
         readAssetText: vi.fn(async (path: string) => `{"path":"${path}"}`),
+        mcpServerStart: vi.fn(async () => ({ endpoint: "http://127.0.0.1:39271/mcp", token: "test-token" })),
+        mcpServerStop: vi.fn(async () => undefined),
+        mcpServerStatus: vi.fn(async () => null),
       },
     });
   });
@@ -47,6 +50,24 @@ describe("electron platform bridge", () => {
     expect(electronBridge.readTextFile).toHaveBeenCalledWith("notes/file.txt");
     expect(electronBridge.writeTextFile).toHaveBeenCalledWith("notes/file.txt", "hello");
     expect(electronBridge.writeTextFile).toHaveBeenCalledWith("notes/file.bin", "AQID");
+  });
+
+  test("exposes MCP controls through the Electron preload bridge", async () => {
+    const platform = createPlatformBridge();
+    const mcpServer = platform.mcpServer;
+    if (!mcpServer) throw new Error("Electron MCP controls were not exposed.");
+    const electronBridge = window.touchGrassElectronPlatform!;
+
+    await expect(mcpServer.start()).resolves.toEqual({
+      endpoint: "http://127.0.0.1:39271/mcp",
+      token: "test-token",
+    });
+    await mcpServer.stop();
+    await expect(mcpServer.status()).resolves.toBeNull();
+
+    expect(electronBridge.mcpServerStart).toHaveBeenCalledOnce();
+    expect(electronBridge.mcpServerStop).toHaveBeenCalledOnce();
+    expect(electronBridge.mcpServerStatus).toHaveBeenCalledOnce();
   });
 
   test("reads and writes JSON through the preload bridge", async () => {

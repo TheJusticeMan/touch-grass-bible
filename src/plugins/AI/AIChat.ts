@@ -29,7 +29,7 @@ export type ChatResponse = {
 export type ChatRequestOptions = {
   model: string;
   messages: ChatMessage[];
-  max_tokens?: number;
+  max_completion_tokens?: number;
   stream?: boolean;
   tools?: ToolDefinition[];
   tool_choice?: "auto" | "none" | "required";
@@ -53,6 +53,79 @@ type ChatCompletionPayload = {
   choices?: Array<{ message?: ChatResponse }>;
 };
 
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function sanitizeChatErrorMessage(value: string, secrets: readonly string[] = []): string {
+  let sanitized = value;
+  for (const secret of secrets) {
+    if (secret.length >= 6) sanitized = sanitized.split(secret).join("[redacted secret]");
+  }
+  return sanitized
+    .replace(/\bBearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:sk|rk|pk)-[A-Za-z0-9_-]{8,}\b/gi, "[redacted secret]")
+    .replace(/\bAIza[0-9A-Za-z_-]{20,}\b/g, "[redacted secret]")
+    .replace(/([?&](?:api[_-]?key|token)=)[^&\s]*/gi, "$1[redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 800);
+}
+
+function providerErrorMessage(payload: unknown): string | undefined {
+  if (typeof payload === "string" && payload.trim()) return payload;
+  if (!isObjectRecord(payload)) return undefined;
+
+  const providerError = payload.error;
+  if (typeof providerError === "string" && providerError.trim()) return providerError;
+  if (isObjectRecord(providerError)) {
+    const detail = [providerError.message, providerError.detail].find(
+      (value): value is string => typeof value === "string" && value.trim().length > 0,
+    );
+    if (detail) return detail;
+    const code = [providerError.code, providerError.type].find(
+      (value): value is string => typeof value === "string" && value.trim().length > 0,
+    );
+    if (code) return `Provider error code: ${code}`;
+  }
+  return [payload.message, payload.detail].find(
+    (value): value is string => typeof value === "string" && value.trim().length > 0,
+  );
+}
+
+function shouldRetryWithReasoningEffortNone(status: number, detail: string, toolCount: number): boolean {
+  return (
+    status === 400 &&
+    toolCount > 0 &&
+    /function tools with reasoning_effort are not supported/i.test(detail) &&
+    /set reasoning_effort to ['"]none['"]/i.test(detail)
+  );
+}
+
+async function readProviderError(response: Response, apiKey: string): Promise<string> {
+  const sanitize = (value: string): string => sanitizeChatErrorMessage(value, [apiKey]);
+  const contentType = response.headers.get("content-type")?.toLowerCase() ?? "";
+  let body: string;
+  try {
+    body = await response.text();
+  } catch {
+    return "The endpoint returned an error, but its response details could not be read.";
+  }
+  if (!body.trim()) return "";
+  if (contentType.includes("text/html") || /^\s*</.test(body)) {
+    return "The endpoint returned an HTML error page; verify the chat-completions URL.";
+  }
+
+  try {
+    const detail = providerErrorMessage(JSON.parse(body) as unknown);
+    if (detail) return sanitize(detail);
+  } catch {
+    if (contentType.includes("text/") || !contentType) return sanitize(body);
+  }
+
+  return `The endpoint returned an error payload without a readable message${contentType ? ` (${contentType})` : ""}.`;
+}
+
 /**
  * Sends OpenAI-compatible Chat Completions requests and completes local function calls.
  *
@@ -72,7 +145,7 @@ export class RequestHandler {
   ) {
     this.endpoint = options.endpoint ?? "https://api.openai.com/v1/chat/completions";
     this.apiKey = options.apiKey ?? "";
-    this.fetcher = options.fetch ?? globalThis.fetch;
+    this.fetcher = (options.fetch ?? globalThis.fetch).bind(globalThis);
     this.maxToolRounds = options.maxToolRounds ?? 8;
     this.authorizeToolCall = options.authorizeToolCall;
   }
@@ -92,23 +165,40 @@ export class RequestHandler {
     if (!this.apiKey) throw new Error("API key is not set.");
 
     const shouldStream = options.stream === true && !!onDelta;
-    const response = await this.fetcher(this.endpoint, {
-      method: "POST",
-      headers: this.headers,
-      signal: options.signal,
-      body: JSON.stringify({
-        model: options.model,
-        messages: options.messages,
-        max_tokens: options.max_tokens,
-        tools: this.toOpenAITools(options.tools ?? this.toolsAPI.getToolsForLLM()),
-        tool_choice: options.tool_choice,
-        stream: shouldStream,
-      }),
-    });
+    const tools = this.toOpenAITools(options.tools ?? this.toolsAPI.getToolsForLLM());
+    const requestBody = {
+      model: options.model,
+      messages: options.messages,
+      max_completion_tokens: options.max_completion_tokens,
+      tools,
+      tool_choice: options.tool_choice,
+      stream: shouldStream,
+    };
+    const send = (body: Record<string, unknown>): Promise<Response> =>
+      this.fetcher(this.endpoint, {
+        method: "POST",
+        headers: this.headers,
+        signal: options.signal,
+        body: JSON.stringify(body),
+      });
 
-    if (!response.ok) throw new Error(`Chat completion failed (${response.status} ${response.statusText}).`);
+    let response = await send(requestBody);
+    if (!response.ok) {
+      const detail = await readProviderError(response, this.apiKey);
+      if (shouldRetryWithReasoningEffortNone(response.status, detail, tools.length)) {
+        response = await send({ ...requestBody, reasoning_effort: "none" });
+        if (!response.ok) {
+          const status = `Chat completion failed (${response.status}${response.statusText ? ` ${response.statusText}` : ""})`;
+          const retryDetail = await readProviderError(response, this.apiKey);
+          throw new Error(retryDetail ? `${status}: ${retryDetail}` : `${status}.`);
+        }
+      } else {
+        const status = `Chat completion failed (${response.status}${response.statusText ? ` ${response.statusText}` : ""})`;
+        throw new Error(detail ? `${status}: ${detail}` : `${status}.`);
+      }
+    }
 
-    if (shouldStream) return RequestHandler.handleStreamingResponse(response, onDelta);
+    if (shouldStream) return RequestHandler.handleStreamingResponse(response, onDelta, [this.apiKey]);
 
     const payload = (await response.json()) as ChatCompletionPayload;
     const message = payload.choices?.[0]?.message;
@@ -145,7 +235,11 @@ export class RequestHandler {
     throw new Error("Unable to complete chat request.");
   }
 
-  static async handleStreamingResponse(response: Response, onDelta: StreamCallback): Promise<ChatResponse> {
+  static async handleStreamingResponse(
+    response: Response,
+    onDelta: StreamCallback,
+    secrets: readonly string[] = [],
+  ): Promise<ChatResponse> {
     if (!response.body) throw new Error("Streaming is not supported because the response body is empty.");
 
     const reader = response.body.getReader();
@@ -168,12 +262,21 @@ export class RequestHandler {
           if (!data) continue;
           if (data === "[DONE]") return RequestHandler.completedStream(content, toolCalls);
 
-          let delta: ChatDelta | undefined;
+          let payload: unknown;
           try {
-            delta = (JSON.parse(data) as { choices?: Array<{ delta?: ChatDelta }> }).choices?.[0]?.delta;
+            payload = JSON.parse(data) as unknown;
           } catch {
             continue;
           }
+
+          const providerError = providerErrorMessage(payload);
+          if (providerError) {
+            throw new Error(
+              `Chat completion stream failed: ${sanitizeChatErrorMessage(providerError, secrets)}`,
+            );
+          }
+          if (!isObjectRecord(payload)) continue;
+          const delta = (payload as { choices?: Array<{ delta?: ChatDelta }> }).choices?.[0]?.delta;
           if (!delta) continue;
 
           if (delta.content) content += delta.content;

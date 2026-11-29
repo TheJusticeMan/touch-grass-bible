@@ -217,6 +217,7 @@ export type ExternalPluginRuntimeOptions<
   pluginCompatModuleId?: string;
   pluginCompatModuleExports?: unknown;
   additionalModules?: RegisteredModule<AppType>[];
+  validatePluginSource?: (source: string, filename: string) => void;
   pluginsDir?: string;
   basePluginGlobalKey?: string;
   externalModulesGlobalKey?: string;
@@ -238,6 +239,7 @@ export class eExternalPlugins<
   private readonly host: AppType;
   private readonly pluginBaseClass: ExternalPluginClass<AppType, ManifestType, PluginType>;
   private readonly isManifest: (value: unknown) => value is ManifestType;
+  private readonly validatePluginSource?: (source: string, filename: string) => void;
   private readonly pluginCompatModuleId: string;
   private readonly pluginCompatModuleExports: unknown;
   private readonly additionalModules: RegisteredModule<AppType>[];
@@ -252,6 +254,7 @@ export class eExternalPlugins<
     this.host = options.host;
     this.pluginBaseClass = options.pluginBaseClass;
     this.isManifest = options.isManifest;
+    this.validatePluginSource = options.validatePluginSource;
     this.pluginCompatModuleId = options.pluginCompatModuleId ?? "src/core/Plugin";
     this.pluginCompatModuleExports =
       options.pluginCompatModuleExports ??
@@ -282,6 +285,7 @@ export class eExternalPlugins<
 
   async installPlugin(jsCode: string, filename: string): Promise<void> {
     this.validatePluginFilename(filename);
+    this.validatePluginSource?.(jsCode, filename);
 
     try {
       const index = await this.readIndex();
@@ -378,6 +382,7 @@ export class eExternalPlugins<
         this.validatePluginFilename(filename);
         const path = `${this.pluginsDir}/${filename}`;
         const jsCode = await this.host.files.readTextFile(path);
+        this.validatePluginSource?.(jsCode, filename);
         const moduleExports = await this.evaluatePluginCode(jsCode, filename);
         await this.registerModuleExports(filename, moduleExports);
         report.loaded.push(filename);

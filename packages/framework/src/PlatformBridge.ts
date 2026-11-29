@@ -1,5 +1,16 @@
 export type PlatformTarget = "web" | "electron" | "capacitor";
 
+export type McpServerConnection = {
+  endpoint: string;
+  token: string;
+};
+
+export interface McpServerControl {
+  start(): Promise<McpServerConnection>;
+  stop(): Promise<void>;
+  status(): Promise<McpServerConnection | null>;
+}
+
 export interface PlatformStorageAdapter {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
@@ -31,4 +42,5 @@ export interface PlatformBridge {
   storage: PlatformStorageAdapter;
   files: PlatformFileAdapter;
   windowControls?: PlatformWindowControls;
+  mcpServer?: McpServerControl;
 }

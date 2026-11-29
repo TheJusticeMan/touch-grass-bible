@@ -1,5 +1,5 @@
 import { VerseRef } from "@touch-grass-bible";
-import { eInternalPlugins, ePlugin } from "@touchgrass/framework";
+import { eInternalPlugins, ePlugin, type PlatformTarget } from "@touchgrass/framework";
 import { IconNode } from "lucide";
 import TouchGrassBibleApp from "../main";
 import { Tool, ToolEntry } from "./ToolsAPI";
@@ -50,6 +50,9 @@ export type PluginMetadata = {
 
   /** Semantic or display version for the plugin. */
   version: string;
+
+  /** Optional platform restriction for externally installed plugins. */
+  requiredPlatform?: PlatformTarget;
 };
 
 /**

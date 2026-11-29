@@ -87,9 +87,7 @@ function chapterParagraphsFromVerses(verses: string[]): string[] {
   }
 
   if (!paragraphs.length) {
-    return verses
-      .map(v => v.replace(/#/g, " ").replace(/\s+/g, " ").trim())
-      .filter(Boolean);
+    return verses.map(v => v.replace(/#/g, " ").replace(/\s+/g, " ").trim()).filter(Boolean);
   }
   return paragraphs;
 }
@@ -112,7 +110,10 @@ function splitTextForFallback(text: string): string[] {
   return [first, second].map(part => part.trim()).filter(Boolean);
 }
 
-function mergeEmbeddingsWeighted(chunks: Array<{ embedding: number[]; weight: number }>, label: string): number[] {
+function mergeEmbeddingsWeighted(
+  chunks: Array<{ embedding: number[]; weight: number }>,
+  label: string,
+): number[] {
   if (!chunks.length) {
     throw new Error(`No chunk embeddings to merge for ${label}`);
   }
@@ -236,9 +237,12 @@ async function embedTextWithFallback(
   }
 }
 
-async function embedChapterWithFallback(
-  chapterData: { book: string; chapter: number; text: string; paragraphs: string[] },
-): Promise<number[]> {
+async function embedChapterWithFallback(chapterData: {
+  book: string;
+  chapter: number;
+  text: string;
+  paragraphs: string[];
+}): Promise<number[]> {
   const label = `${chapterData.book} ${chapterData.chapter}`;
   return embedTextWithFallback(chapterData.text, label, chapterData.paragraphs);
 }

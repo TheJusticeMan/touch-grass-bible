@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { buildElectronDist, installElectronDistDependencies, runElectronDistScript } from './shared.mjs'
+import { buildElectronDist, installElectronDistDependencies, runElectronDistScript } from "./shared.mjs";
 
-buildElectronDist()
-installElectronDistDependencies()
-runElectronDistScript('package')
+buildElectronDist();
+installElectronDistDependencies();
+runElectronDistScript("package");

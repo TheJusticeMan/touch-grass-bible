@@ -1,4 +1,4 @@
 #!/usr/bin/env node
-import { buildElectronDist } from './shared.mjs'
+import { buildElectronDist } from "./shared.mjs";
 
-buildElectronDist()
+buildElectronDist();

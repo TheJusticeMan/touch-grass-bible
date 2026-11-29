@@ -54,3 +54,41 @@ ENABLE_EXTERNAL_PLUGINS=true npm run build:bundle:electron
 ```
 
 The flag only includes the feature; the app still needs a compatible runtime that supports module Blob URLs and the required content-security policy.
+
+## Platform-restricted plugins
+
+A plugin can declare a required build target in both its first-line source marker and exported manifest. For example:
+
+```js
+// @touch-grass-bible-required-platform: electron
+export const manifest = {
+  id: "electron-only-example",
+  name: "Electron-only Example",
+  description: "Runs only in the Electron build.",
+  version: "1.0.0",
+  requiredPlatform: "electron",
+};
+```
+
+The installer rejects a marked plugin on an unsupported target before writing it, and the loader refuses to activate a manifest whose `requiredPlatform` does not match the current build.
+
+## Touch Grass Bible MCP server
+
+`external-plugins/touch-grass-bible-mcp.js` starts a local, read-only MCP Streamable HTTP server in the Electron main process. Build with `npm run build:electron`, then install that file through **Settings → Install plugin** in the Electron app. It is rejected on web/Capacitor builds.
+
+The plugin exposes these read-only tools:
+
+- `bible_list_translations`
+- `bible_get_verse`
+- `bible_get_chapter`
+- `bible_get_passage`
+- `bible_compare_translations`
+- `bible_search`
+- `bible_get_cross_references` (TSK+, source/rank labeled)
+- `bible_search_topics` / `bible_get_topic` (Nave's Topical Bible)
+
+The corresponding functions are registered in the Search, Translations, TSK+, and Nave's plugins for the in-app `ToolsAPI` as well. I did not add a Strong's definition tool: the app has Strong's-tagged text, but no verified lexicon lookup service to support definitions responsibly.
+
+After installation, use the command **Copy Touch Grass Bible MCP connection**. It copies the endpoint and bearer header for an MCP client. The server binds only to `127.0.0.1` (default endpoint `http://127.0.0.1:39271/mcp`); it is not exposed to the LAN. A persistent random bearer token is stored under Electron's user-data directory in `mcp-server-token`, with owner-only file permissions where supported. The plugin stops the server when unloaded or when Electron quits.
+
+The MCP tools read the translations bundled with the app. Check a translation's license before forwarding its text to a hosted model.

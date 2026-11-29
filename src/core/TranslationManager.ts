@@ -25,7 +25,9 @@ export class TranslationManager {
 
   getLoadedTranslation(version: translation): bibleData | undefined {
     const normalizedVersion = this.normalizeVersion(version);
-    return VerseRef.bibleTranslations[normalizedVersion] ?? VerseRef.bibleTranslations[VerseRef.defaultTranslation];
+    return (
+      VerseRef.bibleTranslations[normalizedVersion] ?? VerseRef.bibleTranslations[VerseRef.defaultTranslation]
+    );
   }
 
   async ensureLoaded(version: translation): Promise<bibleData | undefined> {
@@ -60,7 +62,11 @@ export class TranslationManager {
       }
 
       if (available.size > 0) {
-        this.availableTranslations.splice(0, this.availableTranslations.length, ...Array.from(available.values()));
+        this.availableTranslations.splice(
+          0,
+          this.availableTranslations.length,
+          ...Array.from(available.values()),
+        );
       } else {
         this.availableTranslations.splice(0, this.availableTranslations.length, "KJV");
       }
@@ -133,7 +139,10 @@ export class TranslationManager {
 
   isLoaded(version: translation): boolean {
     const normalizedVersion = this.normalizeVersion(version);
-    return !!VerseRef.bibleTranslations[normalizedVersion] || this.loadedTranslations.val.includes(normalizedVersion);
+    return (
+      !!VerseRef.bibleTranslations[normalizedVersion] ||
+      this.loadedTranslations.val.includes(normalizedVersion)
+    );
   }
 
   isLoading(version: translation): boolean {

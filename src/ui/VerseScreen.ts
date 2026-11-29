@@ -158,7 +158,11 @@ export class VerseScreen extends View<VerseScreenState> {
         const selectedTranslation = this.state.translation.val;
         const isReady = this.app.translationManager.isLoaded(selectedTranslation);
         const isLoading = this.app.translationManager.isLoading(selectedTranslation);
-        return isReady ? this.chapter(this.state.verse.val) : isLoading ? this.renderLoadingState() : this.renderLoadingState();
+        return isReady
+          ? this.chapter(this.state.verse.val)
+          : isLoading
+            ? this.renderLoadingState()
+            : this.renderLoadingState();
       },
     );
   }

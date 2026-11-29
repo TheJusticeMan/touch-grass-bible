@@ -16,6 +16,7 @@ import { AICategoryID, AIEmbeddingSearchCategoryID, SettingsCategoryID } from ".
 import { RequestHandler } from "./AIChat";
 import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
+import { AIChatView, AIChatViewID } from "./AIChatView";
 
 const { div, button, textarea, h3, ul, li, p, input, label } = van.tags;
 
@@ -143,6 +144,7 @@ export default class AIPlugin extends Plugin {
     this.chat.endpoint = this.settings.aiEndpoint;
     this.registerPalette(AICategoryID, ({ state }) => new AICommandPalette(state, this));
     this.registerView(AIStudyViewID, () => new AIStudyView(this));
+    this.registerView(AIChatViewID, () => new AIChatView(this));
     this.registerSiftVersesWithLLMTool();
     this.registerPalette(
       AIEmbeddingSearchCategoryID,
@@ -178,7 +180,7 @@ export default class AIPlugin extends Plugin {
             {
               model: this.settings.aiModel,
               messages: [{ role: "user", content: prompt }],
-              max_tokens: 1000,
+              max_completion_tokens: 1000,
               stream: true,
             },
             delta => {
@@ -196,6 +198,10 @@ export default class AIPlugin extends Plugin {
 
   openStudyView(): void {
     this.app.workspace.layout.findOrCreateViewById(AIStudyViewID);
+  }
+
+  openAIChatView(): void {
+    this.app.workspace.layout.findOrCreateViewById(AIChatViewID);
   }
 
   isKnowledgeBaseAvailable(): boolean {
@@ -464,7 +470,7 @@ export default class AIPlugin extends Plugin {
           content: prompt,
         },
       ],
-      max_tokens: 500,
+      max_completion_tokens: 500,
       stream: false,
     });
 
@@ -677,6 +683,15 @@ class AICommandPalette extends CommandCategory<string> {
       });
 
       items.push({
+        title: "Open AI chat",
+        description: "Start a multi-turn Scripture study chat with streaming responses and study tools.",
+        click: () => {
+          this.plugin.openAIChatView();
+          return true;
+        },
+      });
+
+      items.push({
         title: "Open AI study builder view",
         description: "Ask a question, gather verses + cross references, and create a Knowledge Base entry.",
         click: () => {
@@ -733,7 +748,7 @@ class AICommandPalette extends CommandCategory<string> {
             {
               model: this.plugin.settings.aiModel,
               messages: [{ role: "user", content: contextPrompt }],
-              max_tokens: 1000,
+              max_completion_tokens: 1000,
               stream: true,
             },
             delta => {
@@ -835,6 +850,12 @@ class AIStudyView extends View {
             onclick: () => this.plugin.openStudyView(),
           },
           "Open/Focus Study View",
+        ),
+        button(
+          {
+            onclick: () => this.plugin.openAIChatView(),
+          },
+          "Continue in AI Chat",
         ),
       ),
       p(() => this.status.val),

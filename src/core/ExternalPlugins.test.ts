@@ -55,6 +55,41 @@ describe("ExternalPlugins", () => {
       expect(app.files.writeTextFile).toHaveBeenCalledWith("plugins/my-plugin.js", 'console.log("hello")');
     });
 
+    test("rejects an Electron-only plugin before persisting it on another target", async () => {
+      const nonElectronApp = makeApp({ platformBridge: { target: "capacitor" } });
+      const manager = new ExternalPlugins(nonElectronApp);
+      await manager.load();
+
+      await expect(
+        manager.installPlugin(
+          "// @touch-grass-bible-required-platform: electron\nconsole.log('mcp')",
+          "mcp-server.js",
+        ),
+      ).rejects.toThrow(/only be installed on Electron/i);
+
+      expect(nonElectronApp.files.writeTextFile).not.toHaveBeenCalled();
+      await manager.unload();
+    });
+
+    test("allows an Electron-only plugin on the Electron target", async () => {
+      const electronApp = makeApp({ platformBridge: { target: "electron" } });
+      const manager = new ExternalPlugins(electronApp);
+      await manager.load();
+      vi.mocked(electronApp.files.readTextFile).mockResolvedValue("[]");
+      vi.mocked(electronApp.files.writeTextFile).mockResolvedValue(undefined);
+
+      await manager.installPlugin(
+        "// @touch-grass-bible-required-platform: electron\nconsole.log('mcp')",
+        "mcp-server.js",
+      );
+
+      expect(electronApp.files.writeTextFile).toHaveBeenCalledWith(
+        "plugins/mcp-server.js",
+        expect.stringContaining("@touch-grass-bible-required-platform: electron"),
+      );
+      await manager.unload();
+    });
+
     test("rolls back the source file when saving the index fails", async () => {
       vi.mocked(app.files.readTextFile).mockResolvedValue("[]");
       vi.mocked(app.files.writeTextFile)
@@ -163,6 +198,35 @@ describe("ExternalPlugins", () => {
       expect(ext.plugins.has("good-plugin")).toBe(true);
       expect(report).toEqual({ loaded: ["good.js"], failed: [] });
       expect(app.console.error).not.toHaveBeenCalled();
+    });
+
+    test("refuses Electron-only plugin metadata on a non-Electron target", async () => {
+      const nonElectronApp = makeApp({ platformBridge: { target: "capacitor" } });
+      const manager = new ExternalPlugins(nonElectronApp);
+      await manager.load();
+      vi.mocked(nonElectronApp.files.readTextFile)
+        .mockResolvedValueOnce('["mcp-server.js"]')
+        .mockResolvedValueOnce("// plugin source without a platform marker");
+      vi.spyOn(
+        manager as unknown as { evaluatePluginCode: (jsCode: string, filename: string) => Promise<unknown> },
+        "evaluatePluginCode",
+      ).mockResolvedValue({
+        manifest: {
+          id: "touch-grass-bible-mcp",
+          name: "Touch Grass Bible MCP",
+          description: "Local MCP server",
+          version: "1.0.0",
+          requiredPlatform: "electron",
+        },
+        default: class ElectronOnlyPlugin extends Plugin {},
+      });
+
+      const report = await manager.loadAll();
+
+      expect(report.loaded).toEqual([]);
+      expect(report.failed.map(failure => failure.filename)).toContain("mcp-server.js");
+      expect(manager.plugins.size).toBe(0);
+      await manager.unload();
     });
 
     test("logs error when plugin module is missing manifest export", async () => {

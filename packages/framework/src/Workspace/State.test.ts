@@ -341,7 +341,10 @@ class SingletonTestView extends View {
   }
 }
 
-function countViewsByType(panel: ReturnType<LayoutController["deserializePanel"]>, viewTypeId: string): number {
+function countViewsByType(
+  panel: ReturnType<LayoutController["deserializePanel"]>,
+  viewTypeId: string,
+): number {
   if (panel.type === "view") {
     return panel.children.val.filter(v => v.val.viewTypeId === viewTypeId).length;
   }

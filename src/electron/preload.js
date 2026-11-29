@@ -39,4 +39,13 @@ contextBridge.exposeInMainWorld("touchGrassElectronPlatform", {
     ipcRenderer.on(WINDOW_MAXIMIZED_CHANNEL, listener);
     return () => ipcRenderer.removeListener(WINDOW_MAXIMIZED_CHANNEL, listener);
   },
+  async mcpServerStart() {
+    return ipcRenderer.invoke("touch-grass:mcp-server-start");
+  },
+  async mcpServerStop() {
+    await ipcRenderer.invoke("touch-grass:mcp-server-stop");
+  },
+  async mcpServerStatus() {
+    return ipcRenderer.invoke("touch-grass:mcp-server-status");
+  },
 });
