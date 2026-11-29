@@ -5,6 +5,7 @@ import {
   MenuVan,
   View,
   stateMapping,
+  toggle,
   van,
 } from "@touchgrass/framework";
 import { BrainCircuit } from "lucide";
@@ -92,6 +93,7 @@ interface AIPluginSettings {
   aiEndpoint: string;
   aiModel: string;
   aiTrustedTools: string[];
+  aiTrustAllTools: boolean;
 }
 
 const defaultAISettings: AIPluginSettings = {
@@ -99,6 +101,7 @@ const defaultAISettings: AIPluginSettings = {
   aiEndpoint: "https://api.openai.com/v1/chat/completions",
   aiModel: "gpt-4.1-nano",
   aiTrustedTools: [],
+  aiTrustAllTools: false,
 };
 
 function validateChatEndpoint(value: string): string {
@@ -140,6 +143,7 @@ export default class AIPlugin extends Plugin {
       aiTrustedTools: Array.isArray(saved.aiTrustedTools)
         ? Array.from(new Set(saved.aiTrustedTools.filter((name): name is string => typeof name === "string")))
         : [],
+      aiTrustAllTools: saved.aiTrustAllTools === true,
     };
     this.chat.endpoint = this.settings.aiEndpoint;
     this.registerPalette(AICategoryID, ({ state }) => new AICommandPalette(state, this));
@@ -603,6 +607,19 @@ export default class AIPlugin extends Plugin {
     await this.saveSettings();
   }
 
+  async setTrustAllTools(value: boolean): Promise<void> {
+    const previous = this.settings.aiTrustAllTools;
+    if (previous === value) return;
+
+    this.settings.aiTrustAllTools = value;
+    try {
+      await this.saveSettings();
+    } catch (error) {
+      this.settings.aiTrustAllTools = previous;
+      throw error;
+    }
+  }
+
   private safeChatEndpoint(value: string): string {
     try {
       return validateChatEndpoint(value);
@@ -612,7 +629,7 @@ export default class AIPlugin extends Plugin {
   }
 
   private async authorizeToolCall(name: string, args: Record<string, unknown>): Promise<boolean> {
-    if (this.settings.aiTrustedTools.includes(name)) return true;
+    if (this.settings.aiTrustAllTools || this.settings.aiTrustedTools.includes(name)) return true;
 
     const serialized = JSON.stringify(args);
     const preview = serialized.length > 500 ? `${serialized.slice(0, 497)}...` : serialized;
@@ -625,6 +642,7 @@ export default class AIPlugin extends Plugin {
 class AICommandPalette extends CommandCategory<string> {
   allItems = van.state<string[]>([]);
   criteria: Array<(item: string) => string> = [item => item];
+  private trustAllToolsState = van.state(false);
   private responses = van.state<{ question: string; answer: string }[]>([]);
   private inFlightResponse = van.state<{ question: string; answer: string; error?: string } | null>(null);
 
@@ -633,6 +651,7 @@ class AICommandPalette extends CommandCategory<string> {
     public plugin: AIPlugin,
   ) {
     super(state, "AI Bible Assistant", "Ask the AI assistant questions about Bible verses and theology.");
+    this.trustAllToolsState.val = this.plugin.settings.aiTrustAllTools;
     this.extras = van.derive(() => {
       const items: CommandItem[] = [];
 
@@ -661,6 +680,30 @@ class AICommandPalette extends CommandCategory<string> {
         title: "Set AI model",
         description: `Current model: ${this.plugin.settings.aiModel}`,
         click: () => this.promptSetting("Enter the chat model name:", value => this.plugin.setModel(value)),
+      });
+
+      const trustAllTools = this.trustAllToolsState.val;
+      const trustAllToolsToggle = toggle({
+        checked: this.trustAllToolsState,
+        onclick: (event, state) => {
+          event.stopPropagation();
+          void this.plugin.setTrustAllTools(state.val).catch(error => {
+            this.trustAllToolsState.val = this.plugin.settings.aiTrustAllTools;
+            this.inFlightResponse.val = {
+              question: "AI tool permissions",
+              answer: "",
+              error: error instanceof Error ? error.message : String(error),
+            };
+          });
+        },
+      });
+      trustAllToolsToggle.setAttribute("aria-label", "Trust all registered AI tools");
+      items.push({
+        title: "Trust all registered AI tools",
+        description: trustAllTools
+          ? "On: every registered tool, including plugin tools, runs without per-call approval."
+          : "Off: AI tool calls need individual approval unless the tool is trusted below.",
+        extras: trustAllToolsToggle,
       });
 
       const availableTools = this.plugin.app.toolsAPI
