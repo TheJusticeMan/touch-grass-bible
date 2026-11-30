@@ -7,6 +7,23 @@ import { LayoutController, View } from "./State";
 import { Panel, ViewContainer, ViewContainerElement } from "./Types";
 const { div, span } = van.tags;
 
+/**
+ * Converts the reactive workspace layout into tab, panel, and floating-view DOM.
+ *
+ * `WorkspaceRenderer` renders each `ViewContainer` as tabs plus view roots, each
+ * split `PanelContainer` as a flex layout with resize handles, and floating views
+ * as overlays. It wires focus changes, pointer interactions, mobile settling,
+ * close/add actions, and optional native window controls to the supplied
+ * `LayoutController` and drag controller.
+ *
+ * @remarks
+ * `mount()` replaces any prior rendered root and attaches the new workspace DOM;
+ * `unmount()` removes that root. Layout and active-view state remain owned by
+ * `LayoutController`, not by the renderer.
+ *
+ * @see LayoutController
+ * @see WorkspaceDragController
+ */
 export class WorkspaceRenderer {
   private rootEl?: HTMLElement;
 
@@ -235,6 +252,17 @@ export class WorkspaceRenderer {
   }
 }
 
+/**
+ * Default placeholder shown in an empty or newly created workspace tab.
+ *
+ * The view lists the currently registered view types and replaces itself with
+ * the selected type through `LayoutController.replaceViewInPanel()`. It has no
+ * feature-specific persisted state and is registered by the `Workspace` host as
+ * the framework's standard empty-panel view.
+ *
+ * @see LayoutController.registeredViews
+ * @see LayoutController.replaceViewInPanel
+ */
 export class EmptyView extends View {
   readonly viewTypeId = "empty-view";
 

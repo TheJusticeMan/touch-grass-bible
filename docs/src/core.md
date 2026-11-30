@@ -1,137 +1,36 @@
-# Core Source Files
+# Core application sources
 
-This page summarizes the current root app layer in `src/`, with model code under `src/models`, UI under `src/ui`, and settings schema under `src/config`.
+This page maps the application layer. It is a source guide, not a generated API inventory; check current exports and adjacent tests when an implementation changes.
 
-## `src/main.ts`
+## App startup and configuration
 
-- Purpose: app entrypoint and main application boot sequence
-- Key APIs: `TouchGrassBibleApp`, `app`
-- Loads settings, translation data, workspace views, and internal plugins.
-- Wires command palette behavior, verse actions, and delayed persistence flows.
+- `src/main.ts` - `TouchGrassBibleApp`, app startup, default verse/translation states, settings and translation services, internal plugin registration, external-plugin gate, and verse-action registry.
+- `src/defaultWorkspaceLayout.ts` - initial persistent Journal, Scripture, and Knowledge Base panels.
+- `src/config/TGAppSettings.ts` - root settings contract and defaults (`schemaVersion`, logging/help, and style values).
+- `src/core/TranslationManager.ts` - available translation metadata and translation data loading.
+- `src/core/Plugin.ts` - app-specific plugin subclass, verse-action/tool registration, and internal plugin manager. Shared lifecycle primitives are in the framework package.
+- `src/core/ToolsAPI.ts` - in-app tool registry, schema validation, owner IDs, and execution API.
+- `src/core/ExternalHostApi.ts` and `src/core/ExternalPlugins.ts` - external-plugin host API and app-specific validation/configuration.
 
-## `src/main.css`
+`SettingsStore` in `packages/framework/src/SettingsStore.ts` handles delayed persistence; it is distinct from the app settings shape. Treat imported and stored settings as data that may be missing or from an older version.
 
-- Purpose: app-wide style tokens and base reading styles
-- Key selectors: root token definitions, reading content selectors, shared controls
-- Provides base color/spacing/type variables used by app and plugin surfaces.
+## Scripture and topic models
 
-## `src/main.test.ts`
+- `src/models/VerseRef.ts` - verse identity, OSIS conversion, text access, translation data, navigation, formatting, and distance helpers.
+- `src/models/booksOfTheBible.ts` and `src/models/DataTypes.ts` - canonical book metadata and bundled translation types.
+- `src/models/BibleTopics.ts` - topic-to-OSIS-reference data, topic/verse lookups, mutation, history tagging, and JSON conversion.
 
-- Purpose: startup-settings and deep-merge behavior tests
-- Covers `DEFAULT_SETTINGS` expectations and recursive merge behavior mirrored from `src/main.ts`.
+Tests are colocated, including `VerseRef.test.ts`, `VerseRef.extended.test.ts`, `BibleTopics.test.ts`, and settings/startup suites.
 
-## `src/build-info.d.ts`
+## Reader UI
 
-- Purpose: typed build metadata declarations injected at build time
-- Helps keep build/version values type-safe inside TypeScript modules.
+- `src/ui/VerseScreen.ts` and `VerseScreen.css` - Scripture workspace view, passage rendering, verse actions, and reader interaction.
+- `src/ui/pinchZoom.ts` - font-size/zoom bounds and touch zoom behavior; `pinchZoom.test.ts` covers the logic.
 
-## `src/globals.d.ts`
+The reader's state is coordinated with app-level verse/translation state. Use `van.derive` guards for equality when changing synchronization; see the current implementation in `src/main.ts`.
 
-- Purpose: shared global type declarations used by app/runtime targets.
+## Tests and build metadata
 
-## `src/test-setup.ts`
-
-- Purpose: shared Vitest setup file
-- Installs test-only globals and helper behavior used across suites.
-
-## `src/config/TGAppSettings.ts`
-
-- Purpose: persisted app settings schema and defaults
-- Key APIs: `TGAppSettings`, `DEFAULT_SETTINGS`, `DEFAULT_CATEGORY_ORDER`
-- Defines root settings used by app startup and plugin defaults.
-
-## `src/config/TGAppSettings.test.ts`
-
-- Purpose: tests for settings defaults and schema-related expectations.
-
-## `src/models/BibleTopics.ts`
-
-- Purpose: topic map model keyed by verse OSIS references
-- Key APIs: `BibleTopics`, `BibleTopicsType`
-- Supports topic add/remove/merge, reverse lookup, and serialized data flows.
-
-## `src/BibleTopics.test.ts`
-
-- Purpose: model tests for topic mapping and merge behavior.
-
-## `src/models/booksOfTheBible.ts`
-
-- Purpose: canonical book names, abbreviations, and lookup metadata.
-
-## `src/models/VerseRef.ts`
-
-- Purpose: core verse reference model and scripture lookup utilities
-- Key APIs: `VerseRef`, OSIS conversion helpers, translation text accessors
-- Powers parsing, navigation, display formatting, and external URL generation.
-
-## `src/models/VerseRef.test.ts`
-
-- Purpose: baseline parsing/formatting tests for `VerseRef`.
-
-## `src/models/VerseRef.extended.test.ts`
-
-- Purpose: extended edge-case and behavior coverage for `VerseRef`.
-
-## `src/models/VerseRef.distance.bench.ts`
-
-- Purpose: benchmark for verse-distance calculations and navigation cost.
-
-## `src/models/DataTypes.ts`
-
-- Purpose: shared model-level data types used across scripture/topic features.
-
-## `src/ui/VerseScreen.ts`
-
-- Purpose: main scripture-reading workspace view
-- Key APIs: `VerseScreen` and chapter/verse rendering helpers
-- Coordinates buffered chapter rendering, verse actions, scroll behavior, and state restore.
-
-## `src/ui/VerseScreen.css`
-
-- Purpose: verse-screen specific styling for reading and verse interaction surfaces.
-
-## `src/ui/pinchZoom.ts`
-
-- Purpose: pinch-zoom gesture behavior for reading surfaces.
-
-## `src/ui/pinchZoom.test.ts`
-
-- Purpose: tests for pinch gesture handling and interaction boundaries.
-
-## `src/core/Plugin.ts`
-
-- Purpose: plugin base classes and internal plugin manager
-- Key APIs: `Plugin`, `InternalPlugins`, `IconActionItem`
-- Handles plugin lifecycle, registration helpers, and cleanup wiring.
-
-## `src/core/ExternalHostApi.ts`
-
-- Purpose: host API contracts used by external plugin runtime integration.
-
-## `src/core/ExternalPlugins.ts`
-
-- Purpose: external plugin loading/runtime management layer.
-
-## `src/core/ExternalPlugins.test.ts`
-
-- Purpose: tests for external plugin registration and runtime behavior.
-
-## `src/core/Plugin.test.ts`
-
-- Purpose: tests for plugin lifecycle and manager behavior.
-
-## `src/core/TranslationManager.ts`
-
-- Purpose: translation loading and metadata coordination utilities.
-
-## `src/electron/index.html`
-
-- Purpose: Electron renderer HTML shell loaded by `src/electron/electron.js`.
-
-## `src/__mocks__/external-App.stub.ts`
-
-- Purpose: lightweight test stub that re-exports the highlighter for isolated tests.
-
-## `src/parsedNave.test.ts`
-
-- Purpose: tests around parsed Nave topical data integration.
+- `src/test-setup.ts` - shared Vitest setup.
+- `src/build-info.d.ts` and `@build-info` - typed metadata injected by the build configuration.
+- `npm test` runs the root Vitest suite. The root `tsconfig.json` includes `src/` and `scripts/`; verify its scope before treating it as a whole-repository type-check.

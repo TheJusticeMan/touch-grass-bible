@@ -21,6 +21,21 @@ type SettingsItem = {
   extras?: HTMLElement;
 };
 
+/**
+ * Registers the app Settings category and built-in Plugin Options category.
+ *
+ * Settings actions are assembled by `SettingsCategory`; plugin enable/disable
+ * rows are provided by the framework's `pluginOptions` category and the app's
+ * internal plugin manager.
+ *
+ * @remarks
+ * Registrations use the plugin lifecycle helper, so unloading this plugin
+ * removes both categories. External plugin actions appear only when the host
+ * has initialized the external-plugin runtime.
+ *
+ * @see SettingsCategory
+ * @see pluginOptions
+ */
 export default class SettingsPlugin extends Plugin {
   async onload(): Promise<void> {
     this.registerPalette(SettingsCategoryID, ({ state }) => new SettingsCategory(state, this));
@@ -28,6 +43,21 @@ export default class SettingsPlugin extends Plugin {
   }
 }
 
+/**
+ * Builds searchable Settings actions for app preferences and data management.
+ *
+ * The category toggles debug logging, imports/exports and resets settings,
+ * exposes keyboard/help and build information, and conditionally offers
+ * external-plugin installation, management, and uninstall actions.
+ *
+ * @remarks
+ * Installed plugin filenames are reactive UI state used to rebuild uninstall
+ * entries. Item callbacks keep the palette open while asynchronous actions run;
+ * destructive reset/uninstall flows use the palette confirmation prompt.
+ *
+ * @see SettingsPlugin
+ * @see SettingsItem
+ */
 class SettingsCategory extends CommandCategory<SettingsItem> {
   allItems = van.state<SettingsItem[]>([]);
   criteria: Array<(item: SettingsItem) => string> = [

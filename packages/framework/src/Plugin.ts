@@ -334,6 +334,31 @@ export class ePlugin<AppType extends App = App> extends Component {
   }
 }
 
+/**
+ * Public base class for app-owned plugins.
+ *
+ * `Plugin` exposes the shared `ePlugin` lifecycle and registration helpers under
+ * the concise name used by framework consumers. Extend it to group a feature's
+ * categories, views, commands, settings, and other app registrations into one
+ * unloadable lifecycle unit.
+ *
+ * @typeParam AppType - Concrete application host type.
+ * @remarks
+ * Prefer `registerPalette`, `registerView`, and related helpers over direct
+ * registry mutation so the inverse operation is recorded for unload.
+ *
+ * @example
+ * ```ts
+ * class SearchPlugin extends Plugin {
+ *   async onload() {
+ *     this.registerPalette("search", ({ state }) => new SearchCategory(state));
+ *   }
+ * }
+ * ```
+ *
+ * @see Component
+ * @see ePlugin
+ */
 export class Plugin<AppType extends App = App> extends ePlugin<AppType> {}
 
 /**
@@ -491,8 +516,36 @@ export class eInternalPlugins<AppType extends App = App> extends Component {
   }
 }
 
+/**
+ * Public manager for the application's built-in plugin collection.
+ *
+ * This named subclass exposes `eInternalPlugins` as the framework API type used
+ * by hosts. It registers plugin instances by manifest ID, applies saved disabled
+ * state, and owns active plugins as child components so their lifecycles follow
+ * the manager.
+ *
+ * @typeParam AppType - Concrete app host supplied to built-in plugin instances.
+ * @see eInternalPlugins
+ * @see Plugin
+ */
 export class InternalPlugins<AppType extends App = App> extends eInternalPlugins<AppType> {}
 
+/**
+ * Palette category for inspecting and toggling a plugin manager's plugins.
+ *
+ * The category derives its rows from the manager's registered instances and
+ * renders each plugin with an enable/disable toggle. It is a UI adapter over the
+ * lifecycle manager; it does not own plugin construction or persistence itself.
+ *
+ * @typeParam AppType - Concrete app host type used by the managed plugins.
+ * @remarks
+ * Construct this category with the command-palette state and the owning
+ * `eInternalPlugins` manager. The manager remains the source of truth for active
+ * lifecycle membership.
+ *
+ * @see eInternalPlugins
+ * @see CommandCategory
+ */
 export class pluginOptions<AppType extends App = App> extends CommandCategory<ePlugin<AppType>> {
   allItems = van.state<ePlugin<AppType>[]>([]);
   criteria: Array<(item: ePlugin<AppType>) => string> = [

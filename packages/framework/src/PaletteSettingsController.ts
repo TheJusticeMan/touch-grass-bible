@@ -9,6 +9,24 @@ import { SettingsStore } from "./SettingsStore";
 
 type IdCarrier = { id: string };
 
+/**
+ * Loads, normalizes, and persists command-palette category preferences.
+ *
+ * The controller owns the saved category order and disabled-category list,
+ * applies ordering to the reactive category registry, and clears the active
+ * category if it is disabled. Settings are stored through `SettingsStore` under
+ * the framework's command-palette configuration key.
+ *
+ * @typeParam TPalette - Registered category wrapper with a stable `id`.
+ * @remarks
+ * Call `initializeSettings()` after categories/settings storage are available.
+ * Mutations made before initialization are applied in memory but are not saved;
+ * changes afterward are persisted with the configured delay. The legacy
+ * `bookmarks` category ID is normalized to `knowledge-base` on load/update.
+ *
+ * @see CommandPaletteSettings
+ * @see SettingsStore
+ */
 export class PaletteSettingsController<TPalette extends IdCarrier> {
   private readonly settingsStore: SettingsStore<CommandPaletteSettings>;
   private readonly disabledPaletteIds = van.state<string[]>([]);

@@ -55,6 +55,20 @@ const defaultJournalSettings: JournalSettings = {
   data: [],
 };
 
+/**
+ * Owns journal data, the Journal workspace view, and verse-to-journal actions.
+ *
+ * The plugin loads `JournalSettings`, registers `JournalPanel`, and adds a verse
+ * action that creates an entry when a journal panel is active. It also exposes
+ * helpers for persisting settings and constructing app-relative image paths.
+ *
+ * @remarks
+ * `journalGroups` is a view of the plugin settings data. Image names are
+ * sanitized and prefixed with generated values; the platform file adapter owns
+ * the actual image write/read behavior.
+ *
+ * @see JournalPanel
+ */
 export default class JournalPlugin extends Plugin {
   settings: JournalSettings = defaultJournalSettings;
   get journalGroups(): YearGroup[] {
@@ -94,6 +108,22 @@ export default class JournalPlugin extends Plugin {
   }
 }
 
+/**
+ * Workspace view for grouped journal text, verse, and image entries.
+ *
+ * The panel derives its active verse from app verse-state notifications, appends
+ * entries into the plugin's date-grouped settings, and renders saved images from
+ * platform file storage. It supports inline text editing, verse navigation, and
+ * image insertion.
+ *
+ * @remarks
+ * The verse listener is owned by the plugin lifecycle. Temporary image object
+ * URLs are owned by this view and revoked on unmount; persisted entries retain
+ * file paths rather than those object URLs.
+ *
+ * @see JournalPlugin
+ * @see VerseRef
+ */
 class JournalPanel extends View {
   readonly viewTypeId = JournalViewID;
   lastContent: HTMLElement | null = null;

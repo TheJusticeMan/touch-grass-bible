@@ -1,0 +1,28 @@
+{
+  "$schema": "https://typedoc.org/schema.json",
+  "entryPoints": ["packages/framework/src/index.ts"],
+  "entryPointStrategy": "resolve",
+  "tsconfig": "packages/framework/tsconfig.typedoc.json",
+  "plugin": ["typedoc-plugin-markdown"],
+  "name": "Touch Grass Bible Framework API",
+  "out": "dist/docs/api/framework",
+  "router": "member",
+  "entryFileName": "README",
+  "readme": "none",
+  "excludeInternal": true,
+  "excludePrivate": true,
+  "intentionallyNotExported": [
+    "DeepPartial",
+    "LoadableCommandCategory",
+    "MenuVanItem",
+    "PaletteWithItems",
+    "RegisteredModule",
+    "SettingsStoreOptions",
+    "StateTargetLike",
+    "WorkspaceRenderer"
+  ],
+  "disableSources": true,
+  "hideGenerator": true,
+  "treatWarningsAsErrors": true,
+  "cleanOutputDir": true
+}

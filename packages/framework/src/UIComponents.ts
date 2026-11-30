@@ -45,29 +45,30 @@ export function slider(options: {
 }
 
 /**
- * Represents a UI item within a command palette, encapsulating its DOM elements,
- * state, and interaction logic.
+ * Reactive DOM row used to display a title, description, and accessory controls.
  *
- * @template T - The type of the command represented by this item.
- * @template  - The type of the application, extending `App`.
+ * `Item` creates its element once, then reflects changes to its VanJS-backed
+ * title, description, visibility, highlighting rules, and accessory components
+ * into that element. It is a presentational primitive; selection, command
+ * execution, and palette navigation belong to the owner that mounts the row.
  *
  * @remarks
- * This class is responsible for rendering a command item, managing its title,
- * description, context menu visibility, and handling user interactions such as
- * clicks and mouse events. It is designed to be used within a command palette
- * component, supporting context menus and state management.
+ * Access the rendered root through `element`. Mutator methods return this item
+ * to support fluent setup. Use `addComponent()` or `prependComponent()` for
+ * accessory DOM such as toggles; replace the `components` array rather than
+ * mutating it in place so VanJS observes updates.
  *
  * @example
- * ```typescript
- * const item = new CommandItem(app, parentEl, command, paletteCategory)
- *   .setTitle("My command")
- *   .setDescription("Does something useful")
- *   .setContextMenuVisibility(true)
- *   .onClick(() => { /* handle click *\/ });
+ * ```ts
+ * const row = new Item()
+ *   .setTitle("Open settings")
+ *   .setDescription("Configure the app")
+ *   .setHidden(false);
+ * container.append(row.element);
  * ```
  *
  * @see CommandCategory
- * @see CommandPaletteState
+ * @see highlight
  */
 export class Item {
   element: HTMLDivElement;
@@ -135,6 +136,28 @@ type MenuVanItem = {
   onClick?: (e: MouseEvent) => void;
 };
 
+/**
+ * Viewport-aware context menu rendered at a pointer or touch location.
+ *
+ * `MenuVan` maintains a reactive list of menu entries, mounts the menu under the
+ * document body, and uses a `ResizeObserver` to choose a visible position and
+ * orientation after the content size is known. Selecting an item invokes its
+ * optional callback and closes the menu.
+ *
+ * @remarks
+ * Call `showAtMouseEvent()`/`render()` to display the menu. `hide()` removes the
+ * document-level dismiss listener, disconnects the observer, and removes the
+ * rendered element; call it when the owning feature is torn down as well as on
+ * ordinary dismissal. Menu callbacks receive the originating click event.
+ *
+ * @example
+ * ```ts
+ * const menu = new MenuVan([{ title: "Copy", onClick: () => copySelection() }]);
+ * menu.showAtMouseEvent(pointerEvent);
+ * ```
+ *
+ * @see UIComponents.css
+ */
 export class MenuVan {
   items: State<MenuVanItem[]>;
   el?: HTMLDivElement;

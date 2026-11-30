@@ -1,23 +1,28 @@
-# Touch Grass Bible - Documentation Index
+# Documentation index
 
-This folder now includes a generated `src/` scaffold that summarizes the codebase file by file.
+Use this index to find current project guidance. Source summaries describe the repository layout; check source/tests when implementation has changed since a summary was reviewed. Candidate improvement notes are not a committed roadmap.
 
-- `docs/src/README.md` - entry point for source-code docs
-- `docs/src/core.md` - app entry, Bible models, settings, screens, and tests
-- `docs/src/external.md` - framework, workspace, palette, events, and UI primitives
-- `docs/src/plugins.md` - feature plugins and their tests
-- `docs/src/platform-shells.md` - platform adapters, Electron shell, web shell, and static assets
-- `external-plugins.md` - plugin authoring, installation, trusted-code model, and lifecycle
+## Getting started and project rules
 
-It also includes an improvement review scaffold based on a codebase-wide pass.
+- [`../README.md`](../README.md) - overview, install, development, tests, and builds.
+- [`rules.md`](rules.md) - TypeScript, VanJS, and CSS conventions.
+- [`How to do anything.md`](How%20to%20do%20anything.md) - recipes for common contributor changes.
+- [`vanJS.md`](vanJS.md) - project-specific reactive UI patterns.
+- [`vanJS-official.md`](vanJS-official.md) - live official VanJS links (not an offline mirror).
 
-- `docs/improvements/README.md` - index and prioritized roadmap
-- `docs/improvements/core.md` - core app, data models, and reading experience improvements
-- `docs/improvements/framework.md` - workspace, command palette, event, UI, and CSS improvements
-- `docs/improvements/plugins.md` - plugin-specific enhancements and cross-plugin opportunities
-- `docs/improvements/platform.md` - web, Electron, Capacitor, packaging, and offline improvements
+## Source and architecture
 
-VanJS documentation references in this folder:
+- [`src/README.md`](src/README.md) - source-documentation map.
+- [`src/core.md`](src/core.md) - app bootstrap, configuration, models, reader, and persistence.
+- [`src/external.md`](src/external.md) - shared framework package, palette, workspace, views, and lifecycle.
+- Framework API reference: generate with `npm run docs:api`; output is gitignored under `dist/docs/api/framework/` and is attached to app releases as `touch-grass-bible-framework-api-docs.zip`.
+- [`src/plugins.md`](src/plugins.md) - built-in feature plugins and shared registries.
+- [`src/platform-shells.md`](src/platform-shells.md) - platform contracts/adapters, Electron shell, and build outputs.
+- [`src/Highlighter.md`](src/Highlighter.md) - framework text-highlighting API and behavior.
 
-- `docs/vanJS.md` - project-specific VanJS usage patterns in this codebase
-- `docs/vanJS-official.md` - online official VanJS/VanX documentation index and links
+## Extensions, style, and review notes
+
+- [`external-plugins.md`](external-plugins.md) - trusted external plugin contract, installation, platform gates, and MCP server.
+- [`CSS-FIX-TEMP.md`](CSS-FIX-TEMP.md) - current CSS ownership and contribution guide (legacy filename).
+- [`improvements/README.md`](improvements/README.md) - index to candidate review questions.
+- [`ux-audit-2026-09-12.md`](ux-audit-2026-09-12.md) - historical UX snapshot from the stated audit date; verify current behavior before acting on it.

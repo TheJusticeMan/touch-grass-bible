@@ -43,6 +43,24 @@ const defaultKnowledgeBaseSettings: KnowledgeBasePluginSettings = {
   ],
 };
 
+/**
+ * Owns personal knowledge topics, their persistence, views, and palette categories.
+ *
+ * Topics keep reactive titles, content, verse references, and child IDs in
+ * memory, while plugin settings store a serialized form. The plugin registers
+ * the index/topic views, topic and verse-list categories, verse tagging UI, and
+ * a date-based reading-history topic.
+ *
+ * @remarks
+ * Topic writes are throttled through `saveTopics()`. `currentTopic` is shared
+ * context for the verse-list category and topic view, so callers should set it
+ * before navigating to that category.
+ *
+ * @see IndexView
+ * @see TopicView
+ * @see TopicLabels
+ * @see VerseListCategory
+ */
 export default class KnowledgeBasePlugin extends Plugin {
   topics = van.state<Topic[]>([]);
   realTopics = van.derive(() => this.topics.val.filter(q => q.title.val || q.content.val));
@@ -297,6 +315,21 @@ export default class KnowledgeBasePlugin extends Plugin {
   saveTopics = apocalypseThrottle((topics: SerializedTopic[]) => this.saveSettings({ topics }), 1000);
 }
 
+/**
+ * Workspace view that renders the Knowledge Base topic hierarchy.
+ *
+ * The view opens topics, adds child topics, and exposes context-menu edit/delete
+ * actions. Its expansion state stores complete ancestor paths so identical topic
+ * IDs under different parents can be expanded independently.
+ *
+ * @remarks
+ * Recursive rendering guards against revisiting an ancestor ID, preventing a
+ * cyclic child relationship from recursing forever. Expansion state is local UI
+ * state, separate from the serialized topic data.
+ *
+ * @see KnowledgeBasePlugin
+ * @see TopicView
+ */
 class IndexView extends View {
   viewTypeId = "knowledge-base-index";
   // Each expanded entry stores the full node path [...parents, currentId].
@@ -404,6 +437,21 @@ class IndexView extends View {
   }
 }
 
+/**
+ * Editor view for one Knowledge Base topic and its linked Scripture references.
+ *
+ * The view resolves its current topic from the serialized numeric `id`, exposes
+ * title/content editing, manages verse and child-topic relationships, and
+ * updates the plugin's shared `currentTopic` for palette navigation.
+ *
+ * @remarks
+ * When the requested ID has no stored topic, the view presents a transient blank
+ * topic; it is added to the plugin collection after it receives a title. The
+ * view state serializes the topic ID, not a copy of the topic contents.
+ *
+ * @see KnowledgeBasePlugin
+ * @see IndexView
+ */
 class TopicView extends View<{ id: number }> {
   viewTypeId = "knowledge-base-topic";
 

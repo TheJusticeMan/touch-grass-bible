@@ -8,6 +8,22 @@ type TranslationMetadata = {
   [key: string]: unknown;
 };
 
+/**
+ * Loads translation metadata and Bible text into the shared `VerseRef` store.
+ *
+ * The manager discovers available translation codes from the bundled metadata,
+ * normalizes user-supplied codes, exposes reactive loading/loaded lists, and
+ * fetches a translation on demand through the app's file facade.
+ *
+ * @remarks
+ * Metadata is read once; if it is missing, invalid, or empty, availability falls
+ * back to KJV. Concurrent requests for the same normalized code share one
+ * pending load. Successful data is stored in `VerseRef.bibleTranslations`; load
+ * failures are logged and rethrown to the caller.
+ *
+ * @see VerseRef
+ * @see App.files
+ */
 export class TranslationManager {
   readonly availableTranslations: translation[] = ["KJV"];
   readonly loadingTranslations = van.state<translation[]>([]);

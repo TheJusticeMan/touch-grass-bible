@@ -1,67 +1,25 @@
-# Plugin Improvements
+# Plugin improvement review prompts
 
-This page covers user-facing feature improvements under `src/plugins/`.
+These questions are candidate review topics, not statements that current features are broken. Confirm the relevant plugin and its tests before planning a change. The current app tree uses Knowledge Base and Journal; older references to separate `Bookmarks.ts` or `Notes/` plugins are obsolete.
 
-## `src/plugins/AI/AI.ts` and `src/plugins/AI/AIchat.ts`
+## AI and asynchronous flows
 
-- High: add cancellation/single-flight handling for overlapping requests.
-- High: improve API-key UX (masked display, clear action, validation feedback).
-- Medium: add explicit chat/session controls and better failure recovery.
+- `src/plugins/AI/`: Are provider/network errors, cancellation, settings, and disabled prerequisites explained clearly? Do retries avoid stale results and duplicate work?
+- `src/plugins/AI/AIChatView.ts` and related CSS/tests: Are streaming state, message history, cancellation, and error recovery observable and cleaned up on view teardown?
+- `src/plugins/AI/AIEmbeddingSearch.ts`: Are embedding asset prerequisites and search ranking communicated clearly? Test data-loading and empty/error cases.
 
-## `src/plugins/Bookmarks.ts`
+## Personal study and reading
 
-- High: batch/debounce persistence writes during rapid verse navigation.
-- Medium: improve tag normalization (trim, dedupe, rename support).
+- `src/plugins/KnowledgeBase/`: Are topic/verse operations, persistence, search, and workspace views covered after tab/panel movement?
+- `src/plugins/Journal/`: Are editable entries, linked verses, autosave/history behavior, and reset/export scope clear?
+- `src/plugins/ReadingPlans.ts`: Are plan progress and daily selection behavior tested at day/week boundaries?
+- `src/plugins/Translations.ts`: Do selected translation and reader state stay synchronized when changing active views?
 
-## `src/plugins/Notes/Notes.ts` and `src/plugins/Notes/NotesPanel.ts`
+## Search, indexes, and extension APIs
 
-- High: route all note persistence through note-specific storage paths.
-- Medium: debounce editor writes to reduce save churn.
-- Medium: support richer search across note body, tags, and verse refs.
+- `src/plugins/Search.ts`, `TSK.ts`, `TopicalBible.ts`, and `NavesTopicalBible/`: Are parser edge cases, source labels, loading feedback, and link navigation covered?
+- `src/core/ToolsAPI.ts`: Keep argument validation, owner-scoped unregister, duplicate-name handling, and failures tested if tool APIs change.
+- `src/core/Plugin.ts`: Keep registration rollback, repeated enable/disable, and cleanup tests current.
+- `src/plugins/Settings.ts`: Verify settings import/export/reset semantics and external-plugin UX against the actual data scope.
 
-## `src/plugins/Journal/Journal.ts`
-
-- High: reconcile append-only versus editable mode behavior with UI copy.
-- High: throttle history capture and avoid duplicate entry bursts.
-- Medium: improve verse-link navigation and large-history tooling.
-
-## `src/plugins/Search.ts` and `src/plugins/searchParser.ts`
-
-- High: optimize full-text search for larger datasets.
-- High: improve parser handling for abbreviations, ranges, and numbered books.
-- Medium: tune ranking and scope controls.
-
-## `src/plugins/Settings.ts`
-
-- High: ensure backup/restore includes plugin and file-backed data consistently.
-- High: validate imported settings payloads with migrations.
-- Medium: surface more live app settings in the command UI.
-
-## `src/plugins/Translations.ts`
-
-- High: persist selected translation and rerender immediately when changed.
-- Medium: expose active translation state more clearly in UI.
-
-## `src/plugins/Share.ts`
-
-- High: complete clipboard copy behavior advertised by the feature.
-- Medium: support layered fallback between Web Share, clipboard, and links.
-
-## `src/plugins/BibleMap/*`
-
-- Medium: improve empty/loading/error states and map interaction affordances.
-
-## `src/plugins/GestureCommands/*`
-
-- Medium: align gesture discoverability with command palette and settings help.
-
-## `src/plugins/NavesTopicalBible/*` and `src/plugins/TopicalBible.ts`
-
-- Medium: improve topic discovery when query is empty.
-- Medium: preserve and show topical relevance/strength metadata.
-
-## Cross-plugin themes
-
-- High: create one shared persistence/export/reset workflow for root and plugin data.
-- High: standardize async UX states (loading, success, error, retry) across plugin panels.
-- Medium: unify debounce/backpressure strategies for heavy write paths.
+Use `src/plugins/StudyTools.test.ts`, per-feature tests, and `src/core/ToolsAPI.test.ts` as starting points.

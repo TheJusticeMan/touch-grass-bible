@@ -1,125 +1,90 @@
-# [Touch Grass Bible](https://thejusticeman.github.io/touch-grass-bible/)
+# Touch Grass Bible
 
-_A minimalist, offline-first Bible app that believes in simplicity, speed, and not getting in the way._  
-Try it: [Touch Grass Bible](https://thejusticeman.github.io/touch-grass-bible/)
+[Try Touch Grass Bible](https://thejusticeman.github.io/touch-grass-bible/)
+
+A local-first Bible reading and study app built around a searchable command palette and a panel-based workspace. It runs in a browser, Electron, and Capacitor-based mobile builds; core reading data is bundled with the app, with no account required.
 
 ## Features
 
-- Instant full-text Bible search
-- Bookmarks with custom tags
-- Rapid navigation to any verse or chapter
-- Integrated cross-references (thanks, www.openbible.info)
-- Topic search (thanks, www.openbible.info)
-- Mobile & dark mode friendly
-- No setup, no account, no nonsense-works offline after first load
+- Search the bundled Bible text and navigate directly to a book, chapter, or verse.
+- Read passages in multiple bundled translations.
+- Tag verses with topics, browse OpenBible topics and Nave's Topical Bible, and follow TSK+ cross-references.
+- Use the Journal, Knowledge Base, Reading Plans, Bible Map, verse sharing, appearance settings, and touch/gesture commands.
+- Optional AI study and semantic search features; availability depends on their configured provider/data.
+- Use the app offline for bundled/local data after installation. Optional AI and external services may need a network connection.
 
-## Quick Tips
+## Using the app
 
-- Tap the **library** icon (top left in the command palette) for easy navigation.
-- On your phone? Tap the **expand** icon for a bigger, more thumb-friendly palette.
-- Click the title bar or press <kbd>Enter</kbd> to pull up the command palette anywhere.
-- Nearly everything's touch-friendly (the "Touch" is literal).
+- Open the command palette from the floating navigation control or a contextual verse action. The Settings shortcut help currently mentions `Ctrl+Enter`, but the global binding in `src/main.ts` is commented out; do not rely on it until implemented.
+- Use the palette's navigator/search field to choose categories, search commands, and move through results. Arrow keys move selection, Enter selects, Escape closes or clears the query, and Backspace goes back when the query is empty.
+- Select a verse to expose its contextual actions. The default workspace includes Scripture, Journal, and Knowledge Base panels; tabs and panels can be rearranged.
 
-## Command Palette: Category Guide
+## Development
 
-Because "menus" are passe.
-
-| Category             | What it Offers                                                                 |
-| -------------------- | ------------------------------------------------------------------------------ |
-| Current Bookmark Tag | View verses you've saved under a tag (Bookmarks).                              |
-| Cross References     | "TSK+" connections. See related verses for deeper study.                       |
-| Bookmarks            | Your universe of tagged bookmarks; rearrange your spiritual speed-dial.        |
-| Go To Verse          | Jump straight to books, chapters, or verses with a few taps or keystrokes.     |
-| Topics               | Browse verses by topic/theme. "Curiosity welcomed."                            |
-| Bible Search         | Find verses by word/phrase-great for when you know a little phrase from        |
-| Commands             | Miscellaneous app tools, power user specials, and things that don't fit above. |
-
-## Technology
-
-- Written in TypeScript
-- No server or user accounts
-- Web, Electron, and Capacitor builds
-
-## External Plugins
-
-External plugins are trusted single-file JavaScript modules with full access to the app. See the [plugin author and installation guide](docs/external-plugins.md) for the module contract, build flag, and lifecycle expectations.
-
-## Development Setup
-
-### Prerequisites
+### Requirements and install
 
 - Node.js (current LTS recommended)
 - npm
-
-### Install
 
 ```bash
 npm install
 ```
 
-### Run in Development
+### Run locally
 
 ```bash
 npm run dev
 ```
 
-This starts the Capacitor-targeted build watcher and serves [dist/](/home/justice/Documents/dev/touch-grass-bible/dist) locally.
+This starts the Capacitor-targeted watcher and serves `dist/`. The development/build flow runs `data:prepare`, which downloads upstream Bible/reference data and copies required assets; it may need network access and can update generated assets.
 
-## Build Targets
-
-The repository now uses the simplified script tree under [scripts/](/home/justice/Documents/dev/touch-grass-bible/scripts). The archived legacy script folder [old-scripts-OBSOLETE/](/home/justice/Documents/dev/touch-grass-bible/old-scripts-OBSOLETE) is not required for active builds.
+### Tests and lint
 
 ```bash
-npm run build
-npm run build:framework
-npm run build:app
-npm run build:bundle:capacitor
-npm run build:bundle:electron
-npm run build:electron
-npm run build:capacitor
+npm test
+npx vitest run packages/framework/src/CommandPalette.async.test.ts
+npm run lint
+npx tsc --noEmit --pretty false
+```
+
+`npm run lint` also builds the CSS bundle and runs data preparation. The root TypeScript configuration includes `src/` and `scripts/`; framework changes should additionally run the focused tests and `npm run build:framework`.
+
+## Build targets
+
+```bash
+npm run build                      # Capacitor-targeted web bundle
+npm run build:framework            # Shared framework package
+npm run build:app                  # App workspace
+npm run build:bundle:capacitor     # Production browser/mobile web bundle
+npm run build:bundle:electron      # Production Electron renderer bundle
+npm run build:electron             # Full Electron build/staging
+npm run build:capacitor            # Capacitor platform sync
 npm run run:electron
 npm run package:electron
 npm run make:electron
 ```
 
-`build:capacitor` runs the Capacitor sync flow after creating the web bundle.
+These scripts are defined in the root `package.json`; inspect them before running because several prepare/download data or create platform artifacts. The static Pages workflow builds with `npm run build:bundle:capacitor`.
 
-During `build*` flows, `data:assets` copies embedding files, bundled Bible translations from [data/translations/](/home/justice/Documents/dev/touch-grass-bible/data/translations), and [bible-map-umap.json](/home/justice/Documents/dev/touch-grass-bible/data/bible-map-umap.json) into [dist/assets/](/home/justice/Documents/dev/touch-grass-bible/dist/assets).
+## Architecture and contribution docs
 
-### Verify all build targets
+- [Documentation index](docs/README.md)
+- [Framework overview](docs/src/external.md)
+- [VanJS patterns](docs/vanJS.md)
+- [Code and CSS rules](docs/rules.md)
+- [Common contributor tasks](docs/How%20to%20do%20anything.md)
+- [External plugin authoring and security](docs/external-plugins.md)
 
-```bash
-targets=(build build:framework build:app build:bundle:capacitor build:bundle:electron build:electron build:capacitor)
-for t in "${targets[@]}"; do
-  echo "==> $t"
-  npm run "$t"
-done
-```
+The reusable TypeScript/VanJS framework is in `packages/framework/` (`@touchgrass/framework`). App features and platform wiring are under `src/`. Keep the framework package independent of app aliases and platform adapters.
 
-### Download a translation from BibleSuperSearch
+## External plugins
 
-```bash
-npm run data:download:bible -- YLT
-```
-
-This writes to [data/translations/](/home/justice/Documents/dev/touch-grass-bible/data/translations) using the app's translation JSON shape.
-It also updates [metadata.json](/home/justice/Documents/dev/touch-grass-bible/data/translations/metadata.json) with the upstream `metadata` payload keyed by translation code.
-
-Download all downloadable English translations:
-
-```bash
-npm run data:download:english
-```
-
-This command also refreshes [metadata.json](/home/justice/Documents/dev/touch-grass-bible/data/translations/metadata.json) for all downloaded translations.
-
-The app reads [metadata.json](/home/justice/Documents/dev/touch-grass-bible/data/translations/metadata.json) at startup to determine which translations appear in the Translations menu.
+External plugins are trusted JavaScript with host-app access, not sandboxed extensions. Install only code you have reviewed. See the [plugin guide](docs/external-plugins.md) for the module contract, platform/build requirements, and local MCP server.
 
 ## License
 
-MIT. Share as you will.
+MIT. See the project license file.
 
 ## Why "Touch Grass"?
 
-Because faith is as real as dirt under your fingernails.  
-Put your screen down sometimes, but if you must pick it up, let's make it count.
+Faith is as real as dirt under your fingernails. Put your screen down sometimes, but if you must pick it up, let's make it count.

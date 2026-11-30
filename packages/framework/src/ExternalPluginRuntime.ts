@@ -224,10 +224,26 @@ export type ExternalPluginRuntimeOptions<
 };
 
 /**
- * Generic runtime for loading and managing externally installed plugins.
+ * Generic lifecycle manager and loader for externally installed JavaScript plugins.
  *
- * Host applications provide the app instance, plugin base class, and module
- * registrations needed by third-party plugin code.
+ * A host supplies its app instance, plugin base class, manifest guard, optional
+ * source/platform validation, and compatibility-module registry. The runtime
+ * persists plugin source and an index through the host file facade, evaluates
+ * ES-module code using Blob URLs, validates exports, constructs plugin instances,
+ * and reports per-file startup failures without aborting the remaining load pass.
+ *
+ * @typeParam AppType - Host application type exposed to plugins.
+ * @typeParam ManifestType - Host-validated manifest shape with a stable `id`.
+ * @typeParam PluginType - Plugin instance type constructed from the manifest.
+ * @remarks
+ * This mechanism is a loader, not a sandbox: evaluated code executes with the
+ * host runtime's authority. Treat installed files as trusted code. The host must
+ * enforce filename/source/target policy and the active CSP. Startup failure
+ * cleanup, duplicate IDs, replacement, and unload ordering are part of the
+ * runtime contract and should be covered by lifecycle tests.
+ *
+ * @see ExternalPlugins
+ * @see Component
  */
 export class eExternalPlugins<
   AppType extends App,
@@ -603,6 +619,19 @@ export class eExternalPlugins<
   }
 }
 
+/**
+ * Publicly named generic external-plugin runtime.
+ *
+ * This class preserves the descriptive `ExternalPlugins` API name while reusing
+ * the implementation in {@link eExternalPlugins}. Configure the host, plugin
+ * base class, manifest validator, and optional modules through the superclass
+ * constructor options.
+ *
+ * @typeParam AppType - Concrete framework app type supplied to plugin instances.
+ * @typeParam ManifestType - Validated plugin manifest shape.
+ * @typeParam PluginType - Plugin class type constructed by the runtime.
+ * @see eExternalPlugins
+ */
 export class ExternalPlugins<
   AppType extends App,
   ManifestType extends { id: string },

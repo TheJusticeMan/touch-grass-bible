@@ -25,8 +25,8 @@ function normalizeBookName(bookName) {
 function normalizeVerseText(bookName, chapter, verse, text) {
   let normalized = String(text ?? "");
 
-  normalized = normalized.replace(/^\s*¶\s*/u, "# ");
-  normalized = normalized.replace(/\s*¶\s*/gu, "\n# ");
+  normalized = normalized.replace(/^\s*\u00B6\s*/u, "# ");
+  normalized = normalized.replace(/\s*\u00B6\s*/gu, "\n# ");
 
   return normalized;
 }

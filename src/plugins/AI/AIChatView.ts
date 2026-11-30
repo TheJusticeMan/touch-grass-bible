@@ -25,6 +25,22 @@ function readableRequestError(error: unknown, apiKey: string): string {
   return message;
 }
 
+/**
+ * Singleton workspace view for streaming, multi-turn Bible-study chat.
+ *
+ * The view renders accessible message, error, and status regions; sends the
+ * current draft with prior in-memory messages and the app's preferred
+ * translation; and supports selected-verse insertion and stopping generation.
+ *
+ * @remarks
+ * Conversation messages are held in VanJS state and are not persisted by this
+ * view. Each request has a generation ID and `AbortController` so stale chunks
+ * are ignored; `onUnmount()` aborts active generation. The plugin supplies the
+ * provider settings and tool-authorization policy.
+ *
+ * @see AIPlugin
+ * @see ChatMessage
+ */
 export class AIChatView extends View {
   readonly viewTypeId = AIChatViewID;
   isSingleton = true;
@@ -183,7 +199,7 @@ export class AIChatView extends View {
           span({ class: "ai-chat-message-role" }, message.role === "assistant" ? "Assistant" : "You"),
           div(
             { class: "ai-chat-message-content" },
-            message.content || (this.isSending.val && message.role === "assistant" ? "Thinking…" : ""),
+            message.content || (this.isSending.val && message.role === "assistant" ? "Thinking..." : ""),
           ),
         ),
       ),
@@ -202,7 +218,7 @@ export class AIChatView extends View {
     }
 
     this.error.val = "";
-    this.status.val = "Thinking…";
+    this.status.val = "Thinking...";
     this.isSending.val = true;
     this.plugin.chat.apiKey = this.plugin.settings.aiApiKey;
     this.plugin.chat.endpoint = this.plugin.settings.aiEndpoint;
@@ -326,7 +342,7 @@ export class AIChatView extends View {
 
   private insertSelectedVerse(): void {
     const verse = this.plugin.app.verseState.val;
-    const quotedVerse = `${verse.toString()} (${this.plugin.app.translationState.val}): “${verse.vTXT}”`;
+    const quotedVerse = `${verse.toString()} (${this.plugin.app.translationState.val}): "${verse.vTXT}"`;
     this.draft.val = this.draft.val ? `${this.draft.val}\n\n${quotedVerse}` : quotedVerse;
     this.focusInput();
   }

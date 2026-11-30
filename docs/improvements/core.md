@@ -1,55 +1,21 @@
-# Core Improvements
+# Core improvement review prompts
 
-This page lists improvement opportunities in the root app layer, Bible models, settings, and reading experience.
+Candidate questions for a future, scoped review; these are not confirmed defects or approved priorities. Reproduce against current code/tests before opening implementation work.
 
-## `src/main.ts`
+## Startup and settings
 
-- High: split startup into smaller phases and isolate plugin-load failures.
-- High: ensure all global listeners/timers are cleaned up on unload.
-- Medium: centralize startup diagnostics and migration logging.
+- `src/main.ts`, `src/config/TGAppSettings.ts`, and `src/core/TranslationManager.ts`: Are settings/data-load failures surfaced with enough context and a usable fallback? Is the `schemaVersion` field used for concrete migrations, and are imported settings validated before assignment?
+- `src/plugins/Settings.ts`: Is the scope of export/import/reset clear to users and consistent with what the feature claims? Add tests before changing what data reset removes.
 
-## `src/config/TGAppSettings.ts`
+## Scripture and topic models
 
-- High: add runtime schema validation and explicit migrations by `schemaVersion`.
-- High: keep deprecated fields in migration adapters rather than live runtime types.
-- Medium: tighten style/settings unions and improve default immutability.
+- `src/models/VerseRef.ts`: Do malformed OSIS input, unknown translations, missing data, and chapter-boundary navigation have explicit expected behavior and regression coverage?
+- `src/models/BibleTopics.ts`: Would an OSIS reverse index materially improve `getTopicsFromVerse` for real data sizes? Benchmark first; preserve merge/serialization semantics.
+- `src/models/booksOfTheBible.ts`: Would one canonical metadata record reduce duplicated book/code information without breaking existing exports?
 
-## `src/models/BibleTopics.ts`
+## Reader and app state
 
-- High: add an OSIS reverse index so verse-to-topic lookups avoid full scans.
-- Medium: clarify whether topic scores are public API and document them consistently.
-- Medium: expand tests around merge semantics and history/date tagging behavior.
+- `src/ui/VerseScreen.ts` and `src/main.ts`: Are reader mount/unmount, verse actions, app-level state synchronization, and scroll behavior tested through the user-visible flow?
+- `src/main.css` and `src/ui/VerseScreen.css`: Are focus, touch targets, text selection, and responsive reader behavior consistent with current accessibility goals?
 
-## `src/models/booksOfTheBible.ts`
-
-- High: replace parallel arrays with a single readonly metadata table.
-- Medium: derive typed book/code unions from one metadata source.
-
-## `src/models/VerseRef.ts`
-
-- High: harden malformed input and missing-translation behavior across all text accessors.
-- High: remove hidden reliance on global prototype helpers where possible.
-- Medium: expand malformed OSIS and chapter-wrap edge-case tests.
-
-## `src/ui/VerseScreen.ts`
-
-- High: split chapter rendering, verse actions, and persisted state logic into smaller modules.
-- High: audit event/listener teardown for repeated mount/unmount cycles.
-- High: reduce DOM churn in buffered rendering and action-button rebuilds.
-- Medium: improve accessibility semantics for verse actions and keyboard focus.
-
-## `src/ui/VerseScreen.css`
-
-- Medium: unify focus/hover/pressed styling with shared token conventions.
-- Medium: revisit hidden-scrollbar behavior and mobile touch-target sizing.
-
-## `src/core/Plugin.ts`
-
-- High: isolate broken plugin startup so one failure does not block all plugins.
-- Medium: add stronger typed validation for plugin registration contracts.
-- Medium: expand lifecycle tests for reload/idempotent unload paths.
-
-## Related tests
-
-- High: expand `src/core/Plugin.test.ts`, `src/models/VerseRef.extended.test.ts`, and `src/ui/pinchZoom.test.ts` around regressions discovered during refactors.
-- Medium: add targeted tests for settings migrations and startup fallback behavior.
+Use focused tests such as `VerseRef.extended.test.ts`, `BibleTopics.test.ts`, `main.test.ts`, and `pinchZoom.test.ts` when changing these areas.

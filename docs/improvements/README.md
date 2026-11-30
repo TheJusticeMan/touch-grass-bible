@@ -1,44 +1,17 @@
-# Improvement Review
+# Candidate improvement reviews
 
-This folder captures potential improvements and enhancements found during a codebase-wide review of `src/`.
+These pages are review prompts, not a prioritized or approved roadmap. They include ideas gathered at different points in the codebase's evolution. Before implementing any item, confirm that the behavior is still missing in current source/tests, identify the owner, and create a task with acceptance criteria.
 
-## Recommended first passes
+## Review areas
 
-### 1. Reliability and data safety
+- [`core.md`](core.md) - bootstrap, settings, scripture models, reader, and persisted data.
+- [`framework.md`](framework.md) - shared palette, workspace, state, views, UI, and lifecycle.
+- [`plugins.md`](plugins.md) - feature plugins, async UX, and plugin data.
+- [`platform.md`](platform.md) - web/Electron/Capacitor adapters, packaging, offline behavior, and security.
 
-- Make settings, plugin data, journal files, and layout saves use consistent error handling and safer write flows.
-- Add schema validation and migrations for root settings, plugin settings, journal files, and imported JSON.
-- Harden path validation and bridge behavior so Electron, web, and Capacitor follow the same rules.
+## How to use this list
 
-### 2. Accessibility and input quality
-
-- Replace clickable `div` controls with semantic buttons where possible.
-- Add `:focus-visible`, dialog semantics, keyboard support, and reduced-motion handling across the workspace and command palette.
-- Revisit global CSS rules that suppress scrolling, selection, or normal form behavior.
-
-### 3. Performance and scaling
-
-- Index or offload Bible search instead of scanning on every keystroke.
-- Reduce `VerseScreen` DOM churn and bookmark/journal save frequency during navigation.
-- Remove always-on workspace tracing and full command-palette rebuilds in common flows.
-
-### 4. Product polish
-
-- Persist translation selection, improve empty states, and make share and journal flows match their advertised behavior.
-- Expand Settings so it manages real app preferences and complete backup/restore scope.
-- Improve service worker update behavior, install metadata, and desktop packaging consistency.
-
-## File groups
-
-- `core.md` - app boot, Bible models, settings, reading surface, and navigation
-- `framework.md` - framework package internals (command palette, workspace, events, DOM helpers, and shared CSS)
-- `plugins.md` - AI, bookmarks, notes, journal, search, settings, translations, sharing, and TSK
-- `platform.md` - platform bridges, Electron shell, runtime adapters, and packaging
-
-## Suggested implementation order
-
-1. Data integrity and persistence hardening
-2. Accessibility fixes in shared UI primitives
-3. Search and reading-performance work
-4. Plugin UX and product-level enhancements
-5. Packaging, offline, and distribution polish
+1. Reproduce or demonstrate the issue against the current app.
+2. Check whether later work already addressed it.
+3. Define a focused test and user-visible outcome before editing.
+4. Update or remove the candidate after the work is accepted; do not treat old priority labels as current severity.

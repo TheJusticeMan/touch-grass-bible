@@ -18,6 +18,20 @@ import { Trash2 } from "lucide";
 
 const { div } = van.tags;
 
+/**
+ * Command-palette category for searching, opening, and editing Knowledge Base topics.
+ *
+ * Its reactive items come from the plugin's non-empty topic collection and are
+ * searchable by title and content. Selecting a topic opens its workspace view;
+ * the context action switches the palette to that topic's verse list.
+ *
+ * @remarks
+ * The edit toggle is category state. In edit mode each row exposes a delete
+ * control; mutations update the plugin's reactive topic collection.
+ *
+ * @see KnowledgeBasePlugin
+ * @see VerseListCategory
+ */
 export class TopicLabels extends CommandCategory<Topic> {
   isediting: State<boolean> = van.state(false);
   allItems: State<Topic[]> = van.state([]);
@@ -78,6 +92,20 @@ export class TopicLabels extends CommandCategory<Topic> {
   }
 }
 
+/**
+ * Command-palette category for verses in the plugin's current Knowledge Base topic.
+ *
+ * Items are derived from shared `currentTopic` state. Selecting a verse updates
+ * the app's current verse; the context action opens TSK+ cross-references, while
+ * edit mode exposes a control to remove the verse from this topic.
+ *
+ * @remarks
+ * Because the category uses shared plugin state, callers must set
+ * `currentTopic` before navigating here. Its title reacts to the selected topic.
+ *
+ * @see KnowledgeBasePlugin
+ * @see TopicLabels
+ */
 export class VerseListCategory extends CommandCategory<VerseRef> {
   allItems: State<VerseRef[]>;
   isediting: State<boolean> = van.state(false);

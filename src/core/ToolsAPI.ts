@@ -61,6 +61,16 @@ export type ToolResult = {
 
 export type ToolEntry = Tool<Record<string, unknown>, unknown>;
 
+/**
+ * Error indicating that a registered tool's arguments violate its declared schema.
+ *
+ * Validation errors include a JSON-style path to the failing value, such as
+ * `$.query` or `$[0]`, so callers can report a useful message without executing
+ * the tool callback.
+ *
+ * @see validateToolArguments
+ * @see ToolsAPI.executeTool
+ */
 export class ToolArgumentValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -190,6 +200,24 @@ function deepEqual(left: unknown, right: unknown): boolean {
   return false;
 }
 
+/**
+ * Registry and guarded execution boundary for app- and plugin-provided tools.
+ *
+ * `ToolsAPI` enforces unique registered function names, exposes tool definitions
+ * to consumers, maps tools to optional owner IDs, and validates arguments before
+ * calling `execute`. A tool must still be registered at execution time; stale or
+ * unknown calls are not run.
+ *
+ * @remarks
+ * Owner IDs qualify identifiers returned by `getToolIdentifier()` but incoming
+ * call parsing resolves by the registered function name. This registry does not
+ * itself implement user approval or provider-specific policy; those decisions
+ * belong to the caller. Unregister tools when their owning plugin unloads.
+ *
+ * @see ToolEntry
+ * @see ToolArgumentValidationError
+ * @see validateToolArguments
+ */
 export class ToolsAPI {
   tools = new Set<ToolEntry>();
   private readonly owners = new WeakMap<ToolEntry, string>();

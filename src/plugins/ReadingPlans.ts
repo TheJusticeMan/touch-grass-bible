@@ -68,6 +68,20 @@ const defaultSettings: ReadingPlansSettings = {
   startDate: new Date().toISOString().slice(0, 10),
 };
 
+/**
+ * Owns the active reading-plan selection and the command-palette reading list.
+ *
+ * The plugin loads `ReadingPlansSettings`, registers the plan category, exposes
+ * the selected plan/day through `activePlan` and `todayReading`, and persists
+ * progress when `advance()` moves to the next reading.
+ *
+ * @remarks
+ * The available plan definitions are currently the module-level
+ * `DEFAULT_PLANS`; settings store the active plan ID, day index, and start date.
+ * Advancing is bounded at the final reading rather than wrapping to another plan.
+ *
+ * @see ReadingPlanCategory
+ */
 export default class ReadingPlansPlugin extends Plugin {
   settings: ReadingPlansSettings = { ...defaultSettings };
 
@@ -92,6 +106,20 @@ export default class ReadingPlansPlugin extends Plugin {
   }
 }
 
+/**
+ * Palette category listing the chapters in the active reading plan.
+ *
+ * Each row is a `[book, chapter]` reading, labeled as completed, today's, or
+ * upcoming relative to the plugin's `dayIndex`. Selecting today's reading
+ * updates the app's verse and advances persisted progress.
+ *
+ * @remarks
+ * The category derives its items from the currently selected plan. Book names
+ * are resolved against canonical `VerseRef` book names before navigation.
+ *
+ * @see ReadingPlansPlugin
+ * @see VerseRef
+ */
 class ReadingPlanCategory extends CommandCategory<[string, number]> {
   allItems = van.state<[string, number][]>([]);
   criteria: Array<(item: [string, number]) => string> = [([book, ch]) => `${book} ${ch}`, ([book]) => book];

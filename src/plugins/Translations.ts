@@ -16,6 +16,20 @@ type CompareTranslationsResult = {
   translations: StudyPassageResult[];
 };
 
+/**
+ * Registers translation selection and passage-comparison capabilities.
+ *
+ * The plugin exposes a palette category for available translations and the
+ * `bible_compare_translations` tool. Switching first loads the requested data,
+ * updates app translation state, then schedules persistence of app settings.
+ *
+ * @remarks
+ * Comparison accepts two to five distinct available translation codes and
+ * returns each passage separately rather than blending their wording.
+ *
+ * @see translationCategory
+ * @see TranslationManager
+ */
 export default class TranslationsPlugin extends Plugin {
   async onload(): Promise<void> {
     this.registerPalette(TranslationsCategoryID, ({ state }) => new translationCategory(state, this));
@@ -35,7 +49,7 @@ export default class TranslationsPlugin extends Plugin {
               translations: {
                 type: "array",
                 items: { type: "string" },
-                description: "Choose 2–5 available translation shortnames.",
+                description: "Choose 2-5 available translation shortnames.",
               },
             },
             required: ["book", "chapter", "startVerse", "translations"],
@@ -76,6 +90,16 @@ export default class TranslationsPlugin extends Plugin {
   }
 }
 
+/**
+ * Palette category listing the translations discovered by `TranslationManager`.
+ *
+ * Rows use metadata display names and short names while retaining the canonical
+ * translation code as the category item. Selecting a row delegates loading and
+ * app-state persistence to `TranslationsPlugin.switchTranslation()`.
+ *
+ * @see TranslationsPlugin
+ * @see TranslationManager
+ */
 class translationCategory extends CommandCategory<string> {
   allItems = van.state<string[]>([]);
   criteria: Array<(item: string) => string> = [

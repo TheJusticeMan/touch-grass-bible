@@ -73,6 +73,22 @@ function formatTopicDescription(topic: NaveTopicNode, relationLabel?: string): s
   return `${relationLabel ? `${relationLabel}. ` : ""}${location} - ${counts}`;
 }
 
+/**
+ * Loads Nave's topical index and exposes topic search, verse lookup, and palette browsing.
+ *
+ * The plugin builds an indexed topic tree from bundled JSON, registers the topic
+ * palette category, publishes API tools for searching/fetching topics, and adds
+ * a verse action that opens matching topics. Palette-managed state tracks the
+ * selected topic or topics focused from the current verse.
+ *
+ * @remarks
+ * If the Nave data asset cannot be loaded, the plugin logs the error and retains
+ * an empty index; callers should handle missing results gracefully. Tool results
+ * label their Nave source and topic IDs are the exact IDs returned by search.
+ *
+ * @see NavesTopicCategory
+ * @see VerseRef
+ */
 export default class NavesTopicalBiblePlugin extends Plugin {
   index: NaveIndex = buildNaveIndex([]);
   selectedTopicId = this.app.commandPalette.useState("");
@@ -117,7 +133,7 @@ export default class NavesTopicalBiblePlugin extends Plugin {
             type: "object",
             properties: {
               query: { type: "string" },
-              limit: { type: "integer", description: "Maximum results (1–50, default 10)." },
+              limit: { type: "integer", description: "Maximum results (1-50, default 10)." },
             },
             required: ["query"],
             additionalProperties: false,
@@ -223,6 +239,20 @@ export default class NavesTopicalBiblePlugin extends Plugin {
   }
 }
 
+/**
+ * Palette category for browsing Nave topics, related topics, subtopics, and verses.
+ *
+ * The visible items depend on the plugin's selected topic, verse-focused topic
+ * IDs, and current query. Topic actions drill into the indexed hierarchy; verse
+ * actions update the app's current verse.
+ *
+ * @remarks
+ * With no selected/focused topic, the category returns no items until a query is
+ * present. Its extras provide explicit navigation back to the full topic list or
+ * to a parent topic.
+ *
+ * @see NavesTopicalBiblePlugin
+ */
 class NavesTopicCategory extends CommandCategory<NaveCommand> {
   allItems = van.state<NaveCommand[]>([]);
   criteria: Array<(item: NaveCommand) => string> = [

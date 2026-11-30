@@ -1,102 +1,33 @@
-# Platform And Shell Files
+# Platform adapters and app shells
 
-This page covers the files that adapt the app to different runtimes, plus the Electron and web shells that load the compiled app.
+The browser-facing application bundle is built through the Capacitor target; the current esbuild configuration accepts `capacitor` and `electron` targets. Although the shared type includes `web`, there is no separate root `build:web` script or browser adapter selection path in the current build configuration.
 
-## `src/platform/browserFileIO.ts`
+## Framework contract and app adapters
 
-- Purpose: browser-only file picker and file download helpers
-- Key APIs: `pickBrowserFileText(accept)`, `saveBrowserFile(filename, content, mimeType?)`
-- Opens a temporary file input to read text content from user-selected files.
-- Saves text content by generating a `Blob` and clicking a temporary download link.
+- `packages/framework/src/PlatformBridge.ts` defines shared storage, file, optional window-control, and optional MCP control capabilities.
+- `src/platform/types.ts` re-exports the framework bridge and target types.
+- `src/platform/current.ts` chooses the Electron adapter for an Electron bundle and otherwise selects the Capacitor adapter (its fallback is Capacitor).
+- `src/platform/capacitor.ts` adapts Capacitor filesystem/storage operations.
+- `src/platform/electron.ts` adapts the renderer-facing Electron bridge and browser file-selection helpers.
+- `src/platform/browserFileIO.ts` contains browser DOM file picker/download helpers.
 
-## `src/platform/capacitor.test.ts`
+Keep platform-specific imports out of shared framework code. Test contract behavior and each affected adapter, including cancellation and missing/error cases.
 
-- Purpose: tests for the Capacitor bridge
-- Key APIs: Vitest suite for `createPlatformBridge()`
-- Mocks Capacitor filesystem APIs and browser file helpers.
-- Verifies storage, file access, JSON loading, and file-pick delegation behavior.
+## Electron security boundary
 
-## `src/platform/capacitor.ts`
+- `src/electron/electron.js` owns the main process, IPC validation, user-data paths, window controls, and MCP server controller.
+- `src/electron/preload.js` exposes a narrow `contextBridge` API; renderer code should not gain direct Node/Electron access.
+- `src/electron/mcp-server.js` owns the loopback Streamable HTTP MCP transport.
+- `src/electron/index.html` is the static renderer shell. The Electron build stages this shell, so inspect the final staged HTML/CSP rather than only the generated Capacitor bundle.
+- `src/electron/forge.config.js` and its package manifest configure Electron packaging.
 
-- Purpose: Capacitor-native platform bridge
-- Key APIs: `createPlatformBridge()`
-- Normalizes relative paths and uses Capacitor `Filesystem` for reads and writes.
-- Stores key/value data under `.tg-storage/<key>.json` in app data storage.
-- Separates internal data files from exported documents.
+Validate/sanitize paths and payloads at the main-process boundary. Preserve loopback binding, authorization, and target restrictions for local services.
 
-## `src/platform/current.ts`
+## Build pipeline and workflows
 
-- Purpose: active platform selector
-- Key APIs: `createPlatformBridge()`, re-exported platform types
-- Chooses between web, Electron, and Capacitor implementations using `__TG_PLATFORM_TARGET__`.
-- Defaults to `web` when no explicit target is defined.
+- `esbuild.config.mjs` bundles `src/main.ts`, selects the platform module, writes HTML/CSP, and generates icons.
+- Root scripts are authoritative in `package.json`; common targets are `build:bundle:capacitor`, `build:bundle:electron`, `build:electron`, `build:capacitor`, and `make:electron`.
+- Bundle flows run `data:prepare`, which downloads upstream data and copies runtime assets.
+- `.github/workflows/static.yml` builds the Capacitor-targeted bundle for Pages. Electron and mobile release workflows live in `.github/workflows/`.
 
-## `src/platform/types.ts`
-
-- Purpose: shared platform bridge contracts
-- Key APIs: `PlatformTarget`, `PlatformStorageAdapter`, `PlatformFileAdapter`, `PlatformBridge`
-- Defines common async interfaces all runtime bridges implement.
-
-## `src/platform/electron.test.ts`
-
-- Purpose: tests for the renderer-side Electron bridge
-- Key APIs: Vitest suite for `createPlatformBridge()`
-- Mocks `window.touchGrassElectronPlatform` and browser file helpers.
-- Verifies preload-bridge delegation and missing-bridge failure handling.
-
-## `src/platform/electron.ts`
-
-- Purpose: renderer-side Electron adapter
-- Key APIs: `createPlatformBridge()`
-- Validates the preload bridge and wraps storage/file methods from `window.touchGrassElectronPlatform`.
-- Adds JSON read/write helpers on top of text-based bridge methods.
-- Still uses browser DOM helpers for import/export prompts.
-
-## `src/electron/electron.js`
-
-- Purpose: Electron main-process entrypoint
-- Key APIs: app bootstrap, `createMainWindow()`, `registerPlatformHandlers()`
-- Creates the main window with isolated context and a preload script.
-- Registers IPC handlers for storage, file access, assets, and window controls.
-- Stores app data under Electron's `userData` path and sanitizes relative paths.
-
-## `src/electron/forge.config.js`
-
-- Purpose: Electron Forge packaging configuration
-- Key APIs: exported Forge config object
-- Enables `asar` packaging and defines makers for Windows, macOS, DEB, and RPM.
-- Configures icons, native module unpacking, and Electron fuse hardening options.
-
-## `src/electron/index.html`
-
-- Purpose: Electron HTML shell
-- Key elements: loading overlay, progress text, `<script src="main.js">`
-- Loads `main.css` and the compiled `main.js` bundle.
-- Shows a fake loading progression before the app fully initializes.
-
-## `src/electron/package-lock.json`
-
-- Purpose: generated NPM lockfile for the Electron packaging project
-- Key content: pinned dependency graph for Forge, Electron, and packaging tooling
-- Documents the exact dependency versions used for the Electron subproject.
-- This is generated state rather than handwritten app logic.
-
-## `src/electron/package.json`
-
-- Purpose: Electron packaging manifest
-- Key fields: `main`, `scripts`, metadata, dependencies
-- Declares Electron Forge scripts for start, package, and make.
-- Pins runtime and build dependencies for the desktop bundle.
-
-## `src/electron/preload.js`
-
-- Purpose: secure preload bridge for Electron renderer code
-- Key APIs: `window.touchGrassElectronPlatform`
-- Exposes async storage, file, asset, and window-control methods through `contextBridge`.
-- Forwards each method to `ipcRenderer.invoke(...)` on named channels.
-
-## Web shell notes
-
-- A dedicated `src/web/` folder is not present in the current tree.
-- Web output is generated by the build pipeline (`esbuild.config.mjs`) and runtime assets in top-level folders such as `assets/` and `data/`.
-- Platform behavior for browser-like runtimes is routed through `src/platform/current.ts` and bridge implementations.
+When changing fetch/network behavior, validate development and production CSP and the final staged shell for each target. For generated icons, follow `touch-grass-bible-build` guidance: `assets/logo.svg` is canonical and its broad glow is intentional.

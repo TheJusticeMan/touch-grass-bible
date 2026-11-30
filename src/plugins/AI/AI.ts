@@ -120,6 +120,26 @@ function validateChatEndpoint(value: string): string {
   return endpoint;
 }
 
+/**
+ * Coordinates AI chat, tool permissions, study generation, and semantic search.
+ *
+ * The plugin loads provider/model and trust settings, registers the assistant
+ * palette and AI views, exposes the embedding-search category, and adds a
+ * contextual verse action. Study generation starts with local verse scoring,
+ * can optionally sift candidates through the configured model, and adds
+ * cross-references when TSK+ is available.
+ *
+ * @remarks
+ * Tool execution is guarded by per-call confirmation unless a tool identifier
+ * is trusted or the explicit global-trust setting is enabled. Settings and
+ * registrations belong to this plugin lifecycle; provider calls may require a
+ * configured API key or local service depending on the selected feature.
+ *
+ * @see AICommandPalette
+ * @see AIChatView
+ * @see AIStudyView
+ * @see AIEmbeddingSearchCategory
+ */
 export default class AIPlugin extends Plugin {
   settings: AIPluginSettings = { ...defaultAISettings };
   chat = new RequestHandler(this.app.toolsAPI, {
@@ -634,11 +654,27 @@ export default class AIPlugin extends Plugin {
     const serialized = JSON.stringify(args);
     const preview = serialized.length > 500 ? `${serialized.slice(0, 497)}...` : serialized;
     return this.app.commandPalette.confirm(
-      `Allow the AI to run "${name}" once?\nArguments: ${preview}\n\nUse “Manage trusted AI tools” to skip future confirmations for a tool.`,
+      `Allow the AI to run "${name}" once?\nArguments: ${preview}\n\nUse "Manage trusted AI tools" to skip future confirmations for a tool.`,
     );
   }
 }
 
+/**
+ * Command-palette category for AI setup, permissions, chat, and questions.
+ *
+ * It exposes provider/model settings, per-tool and global trust controls, links
+ * to the chat/study views, and the current query as a sendable question. Replies
+ * stream into reactive in-flight state and completed answers remain available
+ * as palette items.
+ *
+ * @remarks
+ * The palette prompts for settings through the host prompt flow. Tool trust
+ * changes are persisted by `AIPlugin`; failures restore the displayed toggle
+ * from the plugin's saved setting and surface an error item.
+ *
+ * @see AIPlugin
+ * @see AIEmbeddingSearchCategory
+ */
 class AICommandPalette extends CommandCategory<string> {
   allItems = van.state<string[]>([]);
   criteria: Array<(item: string) => string> = [item => item];
@@ -845,6 +881,22 @@ class AICommandPalette extends CommandCategory<string> {
   }
 }
 
+/**
+ * Workspace view that builds a topical study from a user's Bible question.
+ *
+ * The view delegates scoring, optional LLM sifting, cross-reference lookup, and
+ * Knowledge Base creation to `AIPlugin.buildStudyEntry()`. It displays primary
+ * verses and cross-references and lets the user navigate to a verse or saved
+ * Knowledge Base topic.
+ *
+ * @remarks
+ * Question, run status, and results are transient VanJS state owned by this view;
+ * they are not serialized as `View` state. An LLM key is only needed when the
+ * optional sifting path is requested; basic local scoring can run without it.
+ *
+ * @see AIPlugin.buildStudyEntry
+ * @see AIChatView
+ */
 class AIStudyView extends View {
   readonly viewTypeId = AIStudyViewID;
   private question = van.state("");

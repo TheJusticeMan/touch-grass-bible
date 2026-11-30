@@ -1,120 +1,94 @@
 # AGENTS.md
 
-This file contains instructions for agentic coding assistants working on the Touch Grass Bible codebase. It includes build/lint/test commands and code style guidelines inferred from the project structure, TypeScript config, ESLint config, and existing code.
+Instructions for coding agents working in Touch Grass Bible. Keep commands and conventions aligned with the current source tree and `package.json`; when documentation disagrees with implementation, verify the source and tests before changing code.
 
-## Build, Lint, and Test Commands
+## Repository structure
 
-### Build Commands
+- `packages/framework/src/` - reusable TypeScript/VanJS framework, published in the workspace as `@touchgrass/framework`.
+- `src/` - application bootstrap, models, UI, built-in plugins, and app-level platform wiring.
+- `src/platform/` - Electron and Capacitor platform adapters plus browser file helpers; browser output currently uses the Capacitor build target.
+- `src/electron/` - Electron main/preload process, renderer shell, and packaging configuration.
+- `scripts/` and `esbuild.config.mjs` - data preparation, platform operations, and build pipeline.
+- `docs/` - project guidance; the [documentation index](docs/README.md) links architecture, workflows, and review notes. Some generated source summaries may lag the implementation. Prefer current code, tests, and package scripts when details conflict.
 
-- **Development server**: `npm run dev` - Starts the capacitor-targeted development build and local server.
-- **Production build**: `npm run build` - Alias for `npm run build:bundle:capacitor`.
-- **Capacitor web bundle**: `npm run build:bundle:capacitor` - Builds the browser bundle using the capacitor platform bridge.
-- **Electron build**: `npm run build:electron` - Builds Electron distributable files into `dist`.
-- **Electron run**: `npm run run:electron` - Builds and launches Electron from `dist`.
-- **Electron package**: `npm run package:electron` - Builds and packages Electron app.
-- **Electron make**: `npm run make:electron` - Builds installer artifacts with Electron Forge.
-- **Capacitor build**: `npm run build:capacitor` - Builds for mobile (Capacitor).
-- **Capacitor sync**: `npm run sync:capacitor` - Syncs Capacitor platforms.
-- **Android run**: `npm run run:android` - Builds Capacitor app and runs on Android.
-- **iOS run**: `npm run run:ios` - Builds Capacitor app and runs on iOS.
-- **Clean build**: `npm run clean` - Removes dist directory.
-- **Get data files**: `npm run getdatafiles` - Fetches and processes Bible data files.
+### Framework boundary
 
-### Lint Commands
+`packages/framework/src/**` must remain self-contained. Do not import app modules or aliases such as `@platform`, `src/*`, or app-host modules, and do not escape the package through upward-relative imports. Put platform selection, app-specific behavior, and host integrations in the app/bootstrap layers. Expose intentional public APIs through `packages/framework/src/index.ts`.
 
-- **Lint**: `npm run lint` - Runs ESLint on all TypeScript files under `src/`.
-- **Format**: `npm run format` - Formats TypeScript and Markdown files with Prettier.
+## Commands
 
-### Test Commands
+Run commands from the repository root unless a command explicitly targets a workspace. Confirm scripts in `package.json` before using unfamiliar names.
 
-- **Test**: `npm test` - Currently echoes "Error: no test specified" (no test suite configured).
-- **Running a single test**: No tests exist. To add testing:
-  1. Install Jest: `npm install --save-dev jest @types/jest vitest` (vitest for modern testing).
-  2. Add test script to package.json: `"test": "jest"` or `"test": "vitest"`.
-  3. Create test files like `src/component.test.ts`.
-  4. Run single test: `npx jest src/component.test.ts` or `npx vitest run src/component.test.ts`.
+### Development and builds
 
-## Code Style Guidelines
+- `npm install` - install root and workspace dependencies.
+- `npm run dev` - Capacitor-targeted development build and local server; runs `data:prepare` first.
+- `npm run dev:app` - run the app workspace dev script.
+- `npm run build` - production Capacitor web bundle; runs `data:prepare` first.
+- `npm run build:framework` - build `@touchgrass/framework` with its workspace esbuild script.
+- `npm run build:app` - build `@touchgrass/app`.
+- `npm run build:bundle:capacitor` - production Capacitor-targeted browser bundle; runs `data:prepare`.
+- `npm run build:bundle:electron` - production Electron-targeted bundle with external plugins enabled; runs `data:prepare`.
+- `npm run build:electron` - full Electron staging/build flow.
+- `npm run run:electron` - build and launch Electron.
+- `npm run package:electron` / `npm run make:electron` - package the Electron app / create installer artifacts.
+- `npm run build:capacitor` - run the configured Capacitor platform sync flow.
+- `npm run platform:android` / `npm run platform:ios` - use the platform runner for Android / iOS.
+- `npm run clean` - remove `dist/`.
 
-### Language and Environment
+Build scripts that call `data:prepare` download upstream data and copy assets. Avoid running them unnecessarily; they can require network access and update generated files.
 
-- **TypeScript**: Mandatory. Use strict mode as per tsconfig.json (target ES2020, strict: true, no unused locals/parameters).
-- **Module system**: ES modules (type: "module" in package.json).
-- **Browser/Node**: Code runs in browser with Node.js build tools. Use globals.browser and globals.node in ESLint.
-- **No semicolons**: Inferred from code (JavaScript ASI).
+### Tests, lint, and type checks
 
-### File Structure
+- `npm test` - run the root Vitest suite.
+- `npx vitest run <path>` - run a focused test, for example `npx vitest run packages/framework/src/CommandPalette.async.test.ts`.
+- `npm run test:watch` - interactive Vitest.
+- `npm run test:coverage` - Vitest with coverage.
+- `npm run test:all` - run workspace tests where configured.
+- `npm run lint` - runs CSS lint/build first, then ESLint on `src/**/*.ts` and `packages/framework/src/**/*.ts`. Its CSS step invokes the Capacitor bundle and `data:prepare`; account for that network/build side effect.
+- `npm run lint:fix` - apply ESLint autofixes to app and framework TypeScript; inspect the resulting diff.
+- `npx tsc --noEmit --pretty false` - check the root TypeScript project. `tsconfig.json` includes `src` and `scripts`; it does not include `packages/framework`, so use the framework build and its tests as additional checks for framework changes.
+- `npm run build:framework` - bundle the framework package after framework API/type changes; this is an esbuild build, not a standalone type-check.
 
-- **Directories**: src/ for source, dist/ for build output.
-- **File naming**: Use camelCase or PascalCase matching exported class/interface (e.g., CommandPalette.ts).
-- **Imports**: Group external libraries first, then local relative imports. Use absolute paths if possible.
+Do not run `npm run format` casually: it formats broad root and nested globs. Prefer formatting only the files being changed.
 
-### Naming Conventions
+### Data and supporting scripts
 
-- **Classes**: PascalCase (e.g., TouchGrassBibleApp, UnifiedCommandPalette).
-- **Interfaces/Types**: PascalCase (e.g., TGAppSettings, CommandPaletteState).
-- **Methods/Functions**: camelCase (e.g., onload, saveSettings).
-- **Properties/Variables**: camelCase (e.g., settings, commandPalette). Use UPPER_CASE for constants if global (rare).
-- **Private members**: Prefix with underscore (e.g., \_state, but not consistently used).
-- **Events**: Lowercase with dashes if needed (e.g., "update", "keydown").
+- `npm run data:prepare` - download the OpenBible data and copy required assets.
+- `npm run data:download:bible -- <CODE>` - download a translation, for example `npm run data:download:bible -- YLT`.
+- `npm run data:download:english` - refresh downloadable English translations.
+- `npm run data:embed`, `npm run data:topics`, `npm run data:map`, and `npm run data:all` - generate the corresponding data; inspect scripts and expected inputs before running.
 
-### Types and TypeScript
+## Framework design
 
-- **Strict typing**: Always use types. Avoid `any`; use `unknown` or specific unions.
-- **Generics**: Use for reusable components (e.g., CommandCategory<T>, CommandItem<T>).
-- **Definite assignment**: Use `!` for properties assigned in constructor or init methods (e.g., settings!: TGAppSettings).
-- **Optional properties**: Use `?` for optional params/properties.
-- **Return types**: Specify return types for functions/methods, especially public ones.
-- **Enums**: Use if needed, but prefer unions (e.g., inputMode: "search" | "text").
+- The shared framework uses TypeScript and VanJS (`vanjs-core`); follow the local direct-DOM/reactive patterns rather than introducing a second UI/state architecture.
+- `App` owns bootstrap, `Files`, the platform bridge, workspace, and command palette. `LayoutController` owns registered views and the panel/tab/floating layout. `View` owns view state and mount/unmount behavior. `Component` and `Plugin` own lifecycle composition and cleanup.
+- Use `commandPalette.useState(...)` or a view state controller for values that should participate in the framework's state snapshots; use `van.state(...)` for local transient UI. Use `van.derive(...)` for derived/synchronized state and guard writes against equality loops.
+- Build dynamic VanJS DOM with reactive function children/props. Reassign arrays/objects to `.val` rather than relying on in-place mutation for reactivity.
+- Return explicit booleans from command-palette item callbacks: `true` closes the palette; `false` keeps it open.
+- Use stable keys for reorderable/asynchronously updated palette items. Keep loading/error status outside selectable command arrays; invalidate/abort obsolete requests and ignore stale completions.
+- Reuse existing framework controls and semantic HTML. Preserve keyboard/focus behavior, accessible names/status, and mobile/touch interaction.
+- Use CSS custom properties for colors, sizing, and spacing, following `docs/rules.md` and nearby styles.
 
-### Error Handling
+## Lifecycle and security
 
-- **Try-catch**: Wrap async operations and potential errors in try-catch blocks.
-- **Logging**: Use app.console.error for errors (e.g., this.app.console.error(`Error in ${this.constructor.name}.onTrigger`, e)).
-- **Promises**: Use async/await; handle rejections with try-catch.
-- **Validation**: Check for null/undefined where necessary, but rely on TypeScript strictness.
+- Pair each registration, listener, timer, observer, and async resource with cleanup in its owning component/view. Prefer plugin registration helpers that unregister automatically on unload.
+- Preserve idempotent load/unload, startup rollback, and awaited lifecycle ordering. Add regression coverage for failures and repeated lifecycle transitions.
+- External plugins are trusted arbitrary JavaScript with host access, not sandboxed. Preserve filename/path validation, manifest validation, platform restrictions, startup failure cleanup, and plugin-ID uniqueness. Do not weaken the Electron preload/contextBridge boundary or local MCP server security controls.
+- Do not log credentials, tokens, or other secrets. Validate persisted and externally supplied data before use.
 
-### Formatting and Style
+## Testing and change workflow
 
-- **Indentation**: 2 spaces (inferred from code).
-- **Line length**: No explicit limit; keep lines readable (aim for <100 chars).
-- **Braces**: Same line for classes/functions (e.g., class Foo {).
-- **Spacing**: Space after keywords (if, for), around operators.
-- **Quotes**: Double quotes for strings (inferred).
-- **Arrays/Objects**: Trailing commas in multiline.
-- **Comments**: JSDoc for classes/methods/properties. Inline comments for complex logic. No unnecessary comments.
-- **Prettier**: Use for auto-formatting; config inferred (defaults: 2 spaces, double quotes, trailing commas).
+1. Check `git status --short`, current branch, and nearby implementation/tests before editing.
+2. For behavior changes, add or update a focused regression test; verify observable behavior, not only private implementation details.
+3. Run the narrowest relevant test first, then the broader suite and checks appropriate to the changed layer. Report commands that were actually run and any environmental blockers.
+4. Review the final diff for unrelated changes, generated output, secrets, missing cleanup, and compatibility with saved workspace/settings data.
+5. Do not commit unless asked. Never commit on `v4` or `main` without asking first.
 
-### Code Patterns
+## Style
 
-- **Classes**: Extend base classes (e.g., App, ETarget). Use constructor for setup.
-- **Methods**: Public methods first, then protected/private. Use arrow functions for callbacks if binding needed.
-- **Events**: Emit events using this.emit(). Listen with this.on().
-- **DOM manipulation**: Use createEl for elements. Chain methods (e.g., new Button().setIcon().on()).
-- **Async**: Use async for methods that may await. Avoid blocking operations.
-- **State management**: Centralize in classes (e.g., CommandPaletteState). Update via methods.
-- **Security**: Never log secrets. Use https for URLs. Avoid eval/dangerous code.
-
-### ESLint Rules
-
-- Follow recommended JS/TS rules.
-- Special: Allow require in electron files (@typescript-eslint/no-require-imports: off for src/electron/).
-- Fix lint errors before committing.
-
-### Git and Workflow
-
-- **Commits**: Use descriptive messages (e.g., "feat: add dark mode toggle").
-- **Branches**: Feature branches for changes.
-- **Lint/Typecheck**: Run `npm run lint` and `npm run build` (for typecheck) before push.
-- **No secrets**: Never commit keys or sensitive data.
-
-### Additional Notes
-
-- **Framework**: Custom framework (extends App, uses Event system).
-- **External framework boundary**: `packages/framework/src/**` must remain self-contained and must not import app-host aliases/modules outside `packages/framework/src` (for example `@platform`, `@touch-grass-bible`, `src/*`, or upward-relative escapes like `../../*`). Platform wiring belongs in app/bootstrap layers.
-- **Libraries**: lucide for icons, js-levenshtein for fuzzy search.
-- **No Cursor/Copilot rules**: None found in .cursor/rules/, .cursorrules, or .github/copilot-instructions.md.
-- **Testing**: Add unit tests for components (e.g., VerseScreen, CommandPalette). Use Jest/Vitest.
-- **Documentation**: Update this file as conventions evolve.
-
-This document is ~150 lines. Agents should follow these guidelines to maintain consistency.
+- Follow surrounding code and configured ESLint/Prettier behavior; do not impose inferred conventions that conflict with nearby source.
+- Use TypeScript types for public contracts, prefer `unknown` or narrow unions over `any`, and preserve strict null handling.
+- Keep callbacks concise where clear; use fluent mutators for builders/registrars/lifecycle helpers where that matches existing APIs.
+- Use two-space indentation, double quotes, and trailing commas in multiline constructs where consistent with the touched file.
+- Keep comments useful and current. Update this file when repository commands or framework contracts change.

@@ -3,6 +3,20 @@ import Plugin from "../core/Plugin";
 import { MenuVan } from "@touchgrass/framework";
 import { VerseRef } from "src/models/VerseRef";
 
+/**
+ * Adds contextual sharing actions for the currently selected verse.
+ *
+ * The plugin registers one verse action that opens a menu of external Bible-site
+ * links and a clipboard option containing the verse text, reference, and default
+ * translation.
+ *
+ * @remarks
+ * URLs are supplied by `VerseRef`; the action does not upload verse content to
+ * a sharing service. Clipboard availability and popup handling are provided by
+ * the host browser/runtime.
+ *
+ * @see VerseRef
+ */
 export default class SharePlugin extends Plugin {
   async onload() {
     this.addVerseAction({

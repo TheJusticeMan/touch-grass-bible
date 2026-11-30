@@ -12,6 +12,20 @@ import { BibleTopics, BibleTopicsType } from "../models/BibleTopics";
 import { VerseRef } from "../models/VerseRef";
 import { TopicListCategoryID, TSKCrossRefCategoryID } from "./categoryIDs";
 
+/**
+ * Loads OpenBible.info topic data and registers topical browsing and verse actions.
+ *
+ * The plugin maps topic labels to verse references, exposes a palette category,
+ * and adds a contextual action for topics containing the selected verse.
+ *
+ * @remarks
+ * Topic selection is palette-managed state. If the bundled topic asset fails to
+ * load, the plugin logs the error and retains an empty `BibleTopics` collection.
+ * This dataset is distinct from Nave's Topical Bible and the personal Knowledge Base.
+ *
+ * @see topicListCategory
+ * @see BibleTopics
+ */
 export default class TopicalBiblePlugin extends Plugin {
   topics: BibleTopics = new BibleTopics({});
   topic = this.app.commandPalette.useState("");
@@ -49,6 +63,20 @@ export default class TopicalBiblePlugin extends Plugin {
   }
 }
 
+/**
+ * Palette category that searches OpenBible topic labels and lists a selected topic's verses.
+ *
+ * Without a selected topic, it exposes topic names only while the user has
+ * entered a query. Selecting a topic switches the category into its associated
+ * verse list; selecting a verse updates the app's current verse.
+ *
+ * @remarks
+ * Items intentionally mix `string` topic names and `VerseRef` values. A topic
+ * filter can be cleared with the category extra, and verse context opens TSK+.
+ *
+ * @see TopicalBiblePlugin
+ * @see VerseRef
+ */
 class topicListCategory extends CommandCategory<VerseRef | string> {
   allItems = van.state<(VerseRef | string)[]>([]);
   criteria: Array<(item: VerseRef | string) => string> = [

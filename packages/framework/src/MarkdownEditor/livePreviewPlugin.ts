@@ -3,12 +3,30 @@ import { Range, RangeSet, Extension } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
 import van from "vanjs-core";
 
+/**
+ * CodeMirror widget that renders a parsed horizontal rule as an actual `<hr>`.
+ *
+ * The live-preview extension replaces the Markdown rule syntax only while the
+ * line is not selected, leaving source editable when the caret returns to it.
+ *
+ * @internal
+ * @see livePreviewPlugin
+ */
 class HrWidget extends WidgetType {
   toDOM() {
     return van.tags.hr({ class: "cm-hr-preview" });
   }
 }
 
+/**
+ * CodeMirror widget for a rendered unordered-list bullet at a nesting depth.
+ *
+ * `depth` controls the visual indentation; the source marker is hidden by the
+ * parent live-preview decoration while the list line is not being edited.
+ *
+ * @internal
+ * @see livePreviewPlugin
+ */
 class ListBulletWidget extends WidgetType {
   constructor(readonly depth: number) {
     super();
@@ -26,6 +44,16 @@ class ListBulletWidget extends WidgetType {
   }
 }
 
+/**
+ * CodeMirror widget for an ordered-list marker and its nesting indentation.
+ *
+ * The original marker text (for example, `1.` or `2)`) is retained for display;
+ * `depth` determines indentation and equality checks include both values so
+ * CodeMirror can reuse only equivalent widgets.
+ *
+ * @internal
+ * @see livePreviewPlugin
+ */
 class ListNumberWidget extends WidgetType {
   constructor(
     readonly depth: number,
@@ -56,6 +84,15 @@ function selectionOnLine(view: EditorView, pos: number): boolean {
 }
 
 const livePreviewViewPlugin = ViewPlugin.fromClass(
+  /**
+   * Maintains source-aware Markdown preview decorations for one editor view.
+   *
+   * Rebuilds decorations when the document, visible viewport, or selection
+   * changes so syntax markers can be hidden only while their source is not being
+   * edited. The decoration set is exposed to CodeMirror through the plugin spec.
+   *
+   * @internal
+   */
   class {
     decorations: DecorationSet;
 

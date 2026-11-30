@@ -9,6 +9,21 @@ function selectionTouches(view: EditorView, from: number, to: number): boolean {
   return view.state.selection.ranges.some(r => r.from <= to && r.to >= from);
 }
 
+/**
+ * Interactive CodeMirror replacement for a Markdown task-list checkbox token.
+ *
+ * The widget renders a native checkbox for the visible task item. Toggling it
+ * edits the corresponding `[ ]`/`[x]` marker in the editor document rather than
+ * maintaining a separate in-memory completion state.
+ *
+ * @remarks
+ * Source positions identify the list line and replacement span. The decoration
+ * is omitted when the selection touches that source span so users can edit the
+ * literal Markdown syntax directly.
+ *
+ * @internal
+ * @see interactiveTaskLists
+ */
 class TaskCheckboxWidget extends WidgetType {
   // spanFrom: doc position of the start of the bracket token, used to locate the line on click
   // from: doc position of the start of the full bullet+checkbox span
@@ -80,6 +95,15 @@ function buildCheckboxDecorations(view: EditorView): DecorationSet {
 }
 
 const taskListPlugin = ViewPlugin.fromClass(
+  /**
+   * Maintains checkbox decorations for task-list lines in one CodeMirror view.
+   *
+   * The plugin rebuilds decorations when the document, visible viewport, or
+   * selection changes. Each widget writes completion changes back into the
+   * Markdown source rather than storing a parallel task state.
+   *
+   * @internal
+   */
   class {
     decorations: DecorationSet;
     constructor(view: EditorView) {

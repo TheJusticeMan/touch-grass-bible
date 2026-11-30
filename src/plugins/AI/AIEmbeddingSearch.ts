@@ -12,6 +12,23 @@ type EmbeddingSearchHit = {
   score: number;
 };
 
+/**
+ * Command-palette category for semantic verse search over embedding vectors.
+ *
+ * It debounces query edits, initializes the shared embedding database, embeds
+ * the query using the index's selected provider, and displays similarity-ranked
+ * verse hits. Stable item keys keep keyboard selection attached to results as
+ * searches complete.
+ *
+ * @remarks
+ * Results are already similarity-ranked, so `getItems()` intentionally bypasses
+ * the base substring matcher. Latest-wins async handling drops stale responses;
+ * `onDispose()` clears the pending debounce timer. Selecting a hit updates the
+ * app's current verse.
+ *
+ * @see AIEmbeddingSearchDB
+ * @see AIPlugin
+ */
 export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCommand> {
   allItems = van.state<EmbeddingSearchCommand[]>([]);
   criteria: Array<(item: EmbeddingSearchCommand) => string> = [

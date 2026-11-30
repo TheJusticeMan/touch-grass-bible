@@ -21,6 +21,21 @@ type CrossReferenceToolResult = {
 
 type OSIS = string; // OSIS reference format, e.g., "Gen.1.1"
 
+/**
+ * Loads Treasury of Scripture Knowledge data and exposes ranked cross-references.
+ *
+ * The plugin registers a palette category, a contextual verse action, and the
+ * `bible_get_cross_references` tool. It converts OSIS references to `VerseRef`
+ * values and can attach target verse text from a loaded translation.
+ *
+ * @remarks
+ * If the cross-reference asset is unavailable, the plugin logs the failure and
+ * keeps an empty map. TSK+ entries are study leads; their vote/rank data should
+ * not be presented as proof of an explicit textual link.
+ *
+ * @see CrossRefCategory
+ * @see VerseRef
+ */
 export default class TSK extends Plugin {
   crossRefs: { [OSIS: string]: [OSIS, number][] } = {};
   async onload(): Promise<void> {
@@ -128,6 +143,16 @@ export default class TSK extends Plugin {
   }
 }
 
+/**
+ * Palette category that follows the app's selected verse and lists its TSK+ links.
+ *
+ * The category derives its title and items from `verseState`, searches both
+ * references and verse text, and renders target passages. Selecting a result
+ * updates the current verse and keeps the palette in the cross-reference flow.
+ *
+ * @see TSK
+ * @see VerseRef
+ */
 class CrossRefCategory extends CommandCategory<VerseRef> {
   allItems = van.state<VerseRef[]>([]);
   criteria: Array<(item: VerseRef) => string> = [verse => verse.toString(), verse => verse.vTXT];

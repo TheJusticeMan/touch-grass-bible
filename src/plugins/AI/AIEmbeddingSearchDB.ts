@@ -152,6 +152,23 @@ function verseTextFromBible(
   return bible?.[book]?.[chapter]?.[verse] || fallback;
 }
 
+/**
+ * Loads bundled verse embeddings and provides nearest-neighbor search.
+ *
+ * The database discovers an embedding manifest when available, selects an
+ * accessible provider/model, loads the associated vectors, and indexes verse
+ * metadata plus embeddings in Orama. `searchByEmbedding()` returns scored hits
+ * for the semantic-search category.
+ *
+ * @remarks
+ * Initialization is shared across concurrent callers. A failed initialization
+ * records `errorMessage`, returns `false`, and clears the pending promise so a
+ * later retry can succeed after configuration or service availability changes.
+ * `sourceProvider` and `sourceModel` describe the loaded index and determine how
+ * query vectors should be generated.
+ *
+ * @see AIEmbeddingSearchCategory
+ */
 export class AIEmbeddingSearchDB {
   private db: Awaited<ReturnType<typeof create>> | null = null;
   private initPromise: Promise<boolean> | null = null;

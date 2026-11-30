@@ -30,6 +30,24 @@ type VerseScreenState = {
   translation: translation;
 };
 
+/**
+ * Workspace reader for a selected Scripture verse and translation.
+ *
+ * `VerseScreen` renders the active chapter plus a bounded window of neighboring
+ * chapters, provides verse selection/actions, and incrementally adjusts the DOM
+ * cache as the reader scrolls. Verse and translation values participate in app
+ * command-palette state so navigation remains synchronized across views.
+ *
+ * @remarks
+ * Translation data may load asynchronously before chapter text is available.
+ * The view serializes the verse coordinates and translation code; invalid saved
+ * state is logged and falls back to the current view state. `onUnmount()` must
+ * destroy the transient scroll-bubble helper.
+ *
+ * @see VerseRef
+ * @see ScrollBubbleLifecycle
+ * @see TouchGrassBibleApp
+ */
 export class VerseScreen extends View<VerseScreenState> {
   readonly viewTypeId = "verse-screen";
   chapters: HTMLElement[] = [];
@@ -344,6 +362,22 @@ export class VerseScreen extends View<VerseScreenState> {
   }
 }
 
+/**
+ * Owns the transient draggable verse-position bubble used by the reader.
+ *
+ * `touch()` mounts or refreshes the bubble and schedules auto-hide. Pointer hold
+ * previews a verse based on its relative position in `VerseRef` order; pointer
+ * release commits that verse, while pointer cancellation releases without
+ * committing.
+ *
+ * @remarks
+ * The helper is not attached to a framework view lifecycle automatically. Its
+ * owner must call `destroy()` to clear the timer and remove the mounted bubble;
+ * `VerseScreen` does so from its unmount hook.
+ *
+ * @see VerseScreen
+ * @see VerseRef.distance
+ */
 class ScrollBubbleLifecycle {
   private bubble: HTMLElement | null = null;
   private hideTimer: number | null = null;

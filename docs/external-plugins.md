@@ -1,10 +1,10 @@
-# External Plugins
+# External plugins
 
-External plugins are single-file JavaScript modules that extend Touch Grass Bible. They are intended for **trusted code only**: a plugin receives the application host object and has the same access as built-in plugins. Do not install code from an untrusted source.
+External plugins are single-file JavaScript modules with full access to the Touch Grass Bible host and runtime. They are **trusted arbitrary code, not sandboxed**. Install only code you have reviewed and trust.
 
-## Plugin module contract
+## Module contract
 
-Export a manifest and a default class extending the host `Plugin` base class:
+Export a manifest and a default class extending the host `Plugin` base:
 
 ```js
 import { Plugin } from "@touch-grass-bible";
@@ -19,76 +19,63 @@ export const manifest = {
 export default class ExamplePlugin extends Plugin {
   async onload() {
     this.app.console.log(`${this.manifest.name} loaded`);
+    this.registerUnload(() => {
+      // Synchronous cleanup for listeners/registrations owned by this plugin.
+    });
   }
 
   async onunload() {
-    this.app.console.log(`${this.manifest.name} unloaded`);
+    // Await asynchronous shutdown here (for example, stopping a service).
   }
 }
 ```
 
-The manifest must have string `id`, `name`, `description`, and `version` properties. The host API currently exposes `Plugin`, `Component`, `VerseRef`, `BrowserConsole`, `View`, `DEFAULT_SETTINGS`, and `DEFAULT_CATEGORY_ORDER` as named exports from `@touch-grass-bible`.
+Required manifest fields are string `id`, `name`, `description`, and `version`; `requiredPlatform` is optional. The host module ID is `@touch-grass-bible`. Its current API includes `Plugin`, `Component`, `VerseRef`, `BrowserConsole`, `View`, `DEFAULT_SETTINGS`, and `DEFAULT_CATEGORY_ORDER`, as verified in `src/core/ExternalHostApi.ts`. Treat the host API as versioned by the `HOST_API_VERSION` constant there.
 
-`loadAll()` waits for each plugin's `onload()` and returns a report with loaded filenames and per-file failures. `onunload()` and `registerUnload()` callbacks run when a plugin is uninstalled or its host is unloaded. Make setup and cleanup safe to call over repeated load/unload cycles.
+Use plugin helpers such as `registerPalette`, `registerView`, and `addVerseAction` so the host unregisters them on unload. `registerUnload()` callbacks are synchronous; do asynchronous shutdown in `onunload()`. Make setup/cleanup safe across repeated lifecycle cycles and roll back partial startup if it fails.
 
-The host resolves its own `@touch-grass-bible` module and the legacy `src/core/Plugin` import. Put each static import/export declaration on its own line; host module specifiers are rewritten without changing text inside comments or string literals. Ship other code in the same `.js` file; third-party bare package imports are not bundled by the app.
+The runtime also resolves the legacy module ID `src/core/Plugin` for compatibility. It rewrites static import/export specifiers only; put each static import/export statement on its own line so the host resolver can recognize it. Comments and string literals are not rewritten. Third-party bare imports are not bundled by the host; bundle required dependencies into the single plugin file rather than assuming packages are available at runtime.
 
-## Install and remove
+## Enable and install
 
-1. Build Touch Grass Bible with external plugins enabled (`ENABLE_EXTERNAL_PLUGINS=true`). They are disabled in builds that do not set this build-time flag.
-2. In the app's Settings category, choose **Install plugin** and select the `.js` file.
-3. Choose **Manage plugins** to view installed filenames and **Uninstall** to stop and remove a plugin.
+- External plugins are included only when `ENABLE_EXTERNAL_PLUGINS=true` at build time. `npm run build:bundle:electron` already sets this flag. For a Capacitor-targeted bundle use `ENABLE_EXTERNAL_PLUGINS=true npm run build:bundle:capacitor`.
+- The target must support ES module Blob URLs and the required content-security policy. The Electron build is the intended host for the bundled MCP example.
+- In the app, use **Settings -> Install plugin** and select a `.js` file. The installer saves it under an app-generated filename (`plugin-<timestamp>.js`); use **Manage plugins** to view installed files and uninstall them.
+- Plugin source/index data is stored under `plugins/` in the app's file storage. Filenames are constrained; path separators and traversal are rejected. A failed plugin is reported without preventing other indexed plugins from loading, and failed startup should not leave an active registration.
 
-Plugins are persisted under the app's `plugins/` data directory and listed in `plugins/index.json`. The installer accepts `.js` filenames containing letters, digits, dots, underscores, or hyphens; paths and directory traversal are rejected. Plugin startup errors are returned by `loadAll()` as a report of loaded filenames and per-file failures, and do not prevent other plugins from loading. Failed plugin startup is logged and does not leave a registered, active instance.
+## Platform restrictions
 
-To enable the feature in a production bundle:
-
-```bash
-ENABLE_EXTERNAL_PLUGINS=true npm run build:bundle:capacitor
-```
-
-Use the equivalent Electron target when building Electron:
-
-```bash
-ENABLE_EXTERNAL_PLUGINS=true npm run build:bundle:electron
-```
-
-The flag only includes the feature; the app still needs a compatible runtime that supports module Blob URLs and the required content-security policy.
-
-## Platform-restricted plugins
-
-A plugin can declare a required build target in both its first-line source marker and exported manifest. For example:
+A plugin can declare an allowed target in a source marker and matching manifest field:
 
 ```js
 // @touch-grass-bible-required-platform: electron
 export const manifest = {
   id: "electron-only-example",
   name: "Electron-only Example",
-  description: "Runs only in the Electron build.",
+  description: "Runs only in Electron.",
   version: "1.0.0",
   requiredPlatform: "electron",
 };
 ```
 
-The installer rejects a marked plugin on an unsupported target before writing it, and the loader refuses to activate a manifest whose `requiredPlatform` does not match the current build.
+The source validator and manifest validator reject an unsupported/mismatched target. Do not weaken checks during install or load.
 
-## Touch Grass Bible MCP server
+## Local MCP server example
 
-`external-plugins/touch-grass-bible-mcp.js` starts a local, read-only MCP Streamable HTTP server in the Electron main process. Build with `npm run build:electron`, then install that file through **Settings → Install plugin** in the Electron app. It is rejected on web/Capacitor builds.
+`external-plugins/touch-grass-bible-mcp.js` provides a read-only MCP Streamable HTTP server through the Electron bridge. Run `npm run build:electron`, then install that file through **Settings -> Install plugin** in Electron. The plugin refuses non-Electron targets.
 
-The plugin exposes these read-only tools:
+The server exposes these read-only tools backed by bundled study data:
 
 - `bible_list_translations`
 - `bible_get_verse`
 - `bible_get_chapter`
 - `bible_get_passage`
 - `bible_compare_translations`
+- `bible_get_cross_references`
+- `bible_search_topics`
+- `bible_get_topic`
 - `bible_search`
-- `bible_get_cross_references` (TSK+, source/rank labeled)
-- `bible_search_topics` / `bible_get_topic` (Nave's Topical Bible)
 
-The corresponding functions are registered in the Search, Translations, TSK+, and Nave's plugins for the in-app `ToolsAPI` as well. I did not add a Strong's definition tool: the app has Strong's-tagged text, but no verified lexicon lookup service to support definitions responsibly.
+Use **Copy Touch Grass Bible MCP connection** to copy connection details. The server binds only to `127.0.0.1` (default port `39271`, route `/mcp`), requires a persistent random bearer token, restricts origins/host headers, bounds request sizes and sessions, and stops when the plugin unloads. Do not publish or log its token. Confirm a translation's license before forwarding verse text to a hosted model.
 
-After installation, use the command **Copy Touch Grass Bible MCP connection**. It copies the endpoint and bearer header for an MCP client. The server binds only to `127.0.0.1` (default endpoint `http://127.0.0.1:39271/mcp`); it is not exposed to the LAN. A persistent random bearer token is stored under Electron's user-data directory in `mcp-server-token`, with owner-only file permissions where supported. The plugin stops the server when unloaded or when Electron quits.
-
-The MCP tools read the translations bundled with the app. Check a translation's license before forwarding its text to a hosted model.
+The in-app `ToolsAPI` is a separate registry from the MCP transport. Tool execution validates arguments; consult `src/core/ToolsAPI.ts` and AI/plugin tests before changing it.

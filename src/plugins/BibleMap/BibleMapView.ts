@@ -118,6 +118,22 @@ const MAP_TUNING = {
   },
 } as const;
 
+/**
+ * Interactive workspace view mapping Bible chapters into a zoomable 2D landscape.
+ *
+ * The view loads bundled map coordinates, renders terrain and chapter points in
+ * SVG, and connects hit-area selection to the app's verse state. Resize, zoom,
+ * label visibility, and active-chapter highlighting are managed as view-local
+ * rendering state.
+ *
+ * @remarks
+ * Mounting starts data loading, a resize observer, and verse-state synchronization;
+ * unmounting must cancel the observer and any queued render frames. Chapter picks
+ * navigate to the first verse of that chapter.
+ *
+ * @see BibleMapPlugin
+ * @see VerseRef
+ */
 export class BibleMapView extends View {
   readonly viewTypeId = BIBLE_MAP_VIEW_ID;
   private readonly margin = { top: 20, right: 20, bottom: 20, left: 20 };

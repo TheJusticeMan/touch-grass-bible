@@ -25,6 +25,21 @@ const defaultSettings: GestureCommandsSettings = {
   commandGestures: [],
 };
 
+/**
+ * Adds a floating palette button and gesture-to-command configuration flow.
+ *
+ * The plugin loads saved gesture definitions, creates a `GestureHandler` for the
+ * floating button, and registers the hidden Add Gesture category. Unrecognized
+ * strokes are retained in `lastLine` so the user can associate the captured path
+ * with a command and save the resulting settings.
+ *
+ * @remarks
+ * A recognized stroke is matched against the stored command ID; the current
+ * match callback warns when the ID is missing rather than invoking a command.
+ *
+ * @see AddGesture
+ * @see GestureHandler
+ */
 export default class GesturePlugin extends Plugin {
   settings: GestureCommandsSettings = defaultSettings;
   lastLine: Offset[] = [];
@@ -60,6 +75,21 @@ export default class GesturePlugin extends Plugin {
   }
 }
 
+/**
+ * Hidden palette category that saves the latest captured stroke for a command.
+ *
+ * It reads executable commands from the shared command registry and uses their
+ * name, description, and ID for search. Selecting a row stores the captured
+ * points rounded to two decimals, persists the plugin settings, and closes the
+ * palette.
+ *
+ * @remarks
+ * This category uses `GesturePlugin.lastLine`; it does not capture gestures on
+ * its own. If no stroke has been captured, it shows a non-selectable hint.
+ *
+ * @see GesturePlugin
+ * @see GestureCommand
+ */
 class AddGesture extends CommandCategory<Command> {
   allItems = this.plugin.app.commandPalette.commands.commands;
   criteria: Array<(item: Command) => string> = [

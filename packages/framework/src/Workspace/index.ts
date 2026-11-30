@@ -18,7 +18,7 @@ const AUTO_SAVE_DELAY_MS = 500;
  *
  * The Workspace class is responsible for:
  * - Managing the layout hierarchy through {@link LayoutController}
- * - Rendering the UI using {@link WorkspaceRenderer}
+ * - Rendering the layout DOM through the workspace renderer
  * - Handling keyboard interactions and focus management
  * - Persisting and loading workspace configuration
  * - Coordinating drag operations through {@link WorkspaceDragController}
@@ -42,7 +42,7 @@ const AUTO_SAVE_DELAY_MS = 500;
  * - Registers the empty view as a default view type
  *
  * @property {LayoutController} layout - Controls the panel layout hierarchy and active view state
- * @property {WorkspaceRenderer} renderer - Handles rendering of the workspace UI
+ * @property renderer - Internal helper that mounts and unmounts the workspace DOM
  * @property {App} app - Reference to the main application instance for file and platform access
  */
 export class Workspace {

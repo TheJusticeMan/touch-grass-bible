@@ -13,6 +13,30 @@ import { IconNode } from "lucide";
 
 const { div } = van.tags;
 
+/**
+ * Reactive state and undo-history base used by workspace views.
+ *
+ * Initial object fields are exposed as VanJS `State` values through `state`.
+ * Additional atoms created with `useState()` can be included in snapshots, while
+ * `getState()` returns a plain object suitable for view serialization. State
+ * updates can be recorded explicitly or applied without adding history.
+ *
+ * @typeParam T - Plain object shape for the controller's named state fields.
+ * @remarks
+ * History snapshots capture current field/atom values but are not deep clones of
+ * nested objects. Treat state values immutably when you need reliable undo. Each
+ * `undo()` discards the current snapshot and restores the preceding snapshot;
+ * callers control when navigation changes are saved.
+ *
+ * @example
+ * ```ts
+ * const state = new viewStateController({ query: "" });
+ * state.updateViewState({ query: "faith" });
+ * state.undo();
+ * ```
+ *
+ * @see View
+ */
 export class viewStateController<T extends Record<string, unknown>> {
   private _state: stateMapping<T>;
   public get state(): stateMapping<T> {
@@ -96,7 +120,34 @@ export class viewStateController<T extends Record<string, unknown>> {
   serializeState?(state: T): string;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+/* eslint-disable @typescript-eslint/no-empty-object-type */
+/**
+ * Base class for a renderable tab, panel, or floating workspace view.
+ *
+ * A `View<T>` combines a typed reactive state controller with a lazily created
+ * DOM root, title/icon metadata, workspace identity, focus/keyboard hooks, and
+ * mount/unmount cleanup hooks. Subclasses provide a stable `viewTypeId` and
+ * implement `create()` to render their root element.
+ *
+ * @typeParam T - Plain object shape for the view's named reactive state.
+ * @remarks
+ * The workspace may reuse a view marked `isSingleton`. `detach()` invokes
+ * `onUnmount()` and drops the cached element while preserving the view instance;
+ * `destroy()` also invokes callbacks registered through `onCleanup()`. Keep
+ * reusable detach work separate from final resource disposal.
+ *
+ * @example
+ * ```ts
+ * class SearchView extends View<{ query: string }> {
+ *   readonly viewTypeId = "search";
+ *   constructor() { super("Search", { query: "" }); }
+ *   create(): HTMLElement { return document.createElement("section"); }
+ * }
+ * ```
+ *
+ * @see LayoutController
+ * @see viewStateController
+ */
 export abstract class View<T extends Record<string, unknown> = {}> extends viewStateController<T> {
   public abstract readonly viewTypeId: string;
   /** When true, the workspace reuses one shared instance and prevents duplicate mounts. */
@@ -146,11 +197,23 @@ export abstract class View<T extends Record<string, unknown> = {}> extends viewS
     this.cleanupCallbacks.push(callback);
   }
 }
+/* eslint-enable @typescript-eslint/no-empty-object-type */
 
 type UnloadedViewState = {
   serializedState: string;
 };
 
+/**
+ * Placeholder view used when a saved layout references an unavailable view type.
+ *
+ * The placeholder keeps the unresolved `viewTypeId` and serialized state visible
+ * in the layout instead of silently dropping the user's panel. If a matching
+ * factory is later registered, `LayoutController` replaces the placeholder with
+ * the real view and passes the preserved state through its deserializer.
+ *
+ * @internal
+ * @see LayoutController.registerView
+ */
 class UnloadedView extends View<UnloadedViewState> {
   constructor(public viewTypeId: string) {
     super(
@@ -177,6 +240,33 @@ class UnloadedView extends View<UnloadedViewState> {
   }
 }
 
+/**
+ * Owns the registered view factories and reactive panel/view layout tree.
+ *
+ * `LayoutController` restores and serializes plain layout data, validates saved
+ * structures, creates/replaces view instances, tracks the active panel/view, and
+ * performs tab, split, floating-view, focus, and cleanup operations. The UI
+ * renderer observes its VanJS state; callers should use its layout methods
+ * instead of editing nested child arrays directly.
+ *
+ * @remarks
+ * Register factories by stable `viewTypeId` before restoring layouts when
+ * possible. Unknown types are represented by `UnloadedView`. Singleton views
+ * are moved/reused rather than duplicated. Structural mutations must preserve
+ * parent links and valid active indices; `sanitizePanel()` removes empty
+ * transient panels and normalizes single-child splits.
+ *
+ * @example
+ * ```ts
+ * const layout = new LayoutController(defaultLayout);
+ * layout.registerView("reader", () => new ReaderView());
+ * const reader = layout.addViewToPanel("reader");
+ * ```
+ *
+ * @see Panel
+ * @see View
+ * @see Workspace
+ */
 export class LayoutController {
   private viewRegistry: Map<string, () => View> = new Map();
   public readonly registeredViews: State<[string, () => View][]> = van.state([]);

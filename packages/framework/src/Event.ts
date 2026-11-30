@@ -1,33 +1,26 @@
 import van, { type State } from "vanjs-core";
 
 /**
- * A class that handles touch-based drag gestures on a given HTMLElement.
+ * Creates VanJS-compatible pointer/touch handlers for thresholded drag gestures.
  *
- * `touchDragger` emits custom events during the drag lifecycle:
- * - `"draggingX"`: Emitted during horizontal dragging with the current `deltaX`.
- * - `"draggingY"`: Emitted during vertical dragging with the current `deltaY`.
- * - `"dragX"`: Emitted when a horizontal drag gesture passes the threshold.
- * - `"dragY"`: Emitted when a vertical drag gesture passes the threshold.
- * - `"dragCancel"`: Emitted when the drag gesture does not pass any threshold.
- * - `"dragXcancel"`: Emitted when a vertical drag is detected or drag is cancelled.
- * - `"dragYcancel"`: Emitted when a horizontal drag is detected or drag is cancelled.
+ * The returned props track a single-finger touch, determine the dominant axis,
+ * report in-progress deltas, and call the matching completion or cancellation
+ * callbacks when the gesture ends. The `style` prop evaluates `stylesetter`
+ * with reactive deltas and the current dominant-axis flags.
  *
- * The drag direction is determined by comparing the absolute values of `deltaX` and `deltaY`.
- * Only single-finger touches are handled.
- *
- * @extends ETarget
+ * @remarks
+ * The default completion threshold is 50 pixels. This helper returns DOM event
+ * props; it is not an event-target class and does not expose `.on()` or a
+ * `setThreshold()` method. Supply handlers through the options object.
  *
  * @example
- * ```typescript
- * const dragger = new touchDragger(element);
- * dragger.setThreshold(100);
- * dragger.on("dragX", ({ deltaX }) => { /* handle horizontal drag *\/ });
- * dragger.on("dragY", ({ deltaY }) => { /* handle vertical drag *\/ });
+ * ```ts
+ * const handlers = touchDragger({
+ *   threshold: 80,
+ *   ondragx: ({ deltaX }) => console.log("horizontal drag", deltaX),
+ * });
+ * const surface = van.tags.div(handlers);
  * ```
- *
- * @param element The HTMLElement to attach touch event listeners to.
- *
- * @method setThreshold Sets the minimum distance (in pixels) required to trigger a drag event.
  */
 export function touchDragger({
   ondraggingx,

@@ -2,6 +2,15 @@ import Plugin from "src/core/Plugin";
 import { Map } from "lucide";
 import { BibleMapView, BIBLE_MAP_VIEW_ID } from "./BibleMapView";
 
+/**
+ * Registers the Bible Map workspace view and its open command.
+ *
+ * Invoking the command focuses the map when it is already the active view;
+ * otherwise the plugin asks the workspace to add a map view. The view factory is
+ * registered through the plugin lifecycle so disabling the plugin unregisters it.
+ *
+ * @see BibleMapView
+ */
 export default class BibleMapPlugin extends Plugin {
   async onload(): Promise<void> {
     this.registerView(BIBLE_MAP_VIEW_ID, () => new BibleMapView(this));

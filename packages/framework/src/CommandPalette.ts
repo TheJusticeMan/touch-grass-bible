@@ -92,9 +92,20 @@ export type CommandPaletteState = {
 type PromptMode = "prompt" | "confirm";
 
 /**
- * A wrapper for command categories that lazily evaluates and instantiates
- * the category only when requested, optimizing initial load times.
- * * @template T The type of underlying items this category manages.
+ * Lazy registry wrapper that constructs a category the first time it is used.
+ *
+ * The command palette can list and order categories without constructing every
+ * feature immediately. This wrapper retains the stable category ID and factory,
+ * then caches the created `CommandCategory<T>` on first access. Before creation,
+ * it derives a readable fallback name/description from the ID.
+ *
+ * @typeParam T - Raw item type managed by the wrapped category.
+ * @remarks
+ * `dispose()` forwards cleanup only when an instance has actually been created.
+ * Registration owners should unregister the wrapper when their feature unloads.
+ *
+ * @see CommandCategory
+ * @see CommandPalette.registerPalette
  */
 class LoadableCommandCategory<T = unknown> {
   /** Cached category instance created on first access. */
@@ -162,8 +173,33 @@ class LoadableCommandCategory<T = unknown> {
 }
 
 /**
- * The core Command Palette view controller.
- * Handles registering palettes, user input, DOM generation, and palette rendering.
+ * Singleton workspace view that hosts the app's command and navigation palette.
+ *
+ * `CommandPalette` registers lazy categories, applies persisted category
+ * preferences, filters and renders items, tracks keyboard selection, and owns
+ * prompt/confirmation sessions. It also exposes an executable command registry
+ * for app UI commands and keeps selection attached to stable item keys as
+ * asynchronous categories change.
+ *
+ * @remarks
+ * Category factories are lazy. Use `registerPalette()`/`unregisterPalette()` to
+ * manage category lifetimes, `open()`/`close()` for visibility, and `prompt()` or
+ * `confirm()` for palette-hosted user input. Async categories should use the
+ * latest-wins helpers on `CommandCategory`; status is rendered outside selectable
+ * rows. The palette is a singleton view so reopening retains its reactive graph.
+ *
+ * @example
+ * ```ts
+ * app.commandPalette.registerPalette({
+ *   id: "search",
+ *   cfn: ({ state }) => new SearchCategory(state),
+ * });
+ * app.commandPalette.open({ topCategory: "search" });
+ * ```
+ *
+ * @see CommandCategory
+ * @see Commands
+ * @see View
  */
 export class CommandPalette extends View<CommandPaletteState> {
   /** Stable workspace view id used for the floating command palette. */
@@ -480,8 +516,8 @@ export class CommandPalette extends View<CommandPaletteState> {
    * category settings.
    *
    * @param id - Stable id used for palette lookup and persisted order.
-   * @param cfn - Factory that creates the category on first access.
-   * @param hidden - When true, register the category outside the normal list.
+   * The `cfn` factory is invoked lazily on first category access. Set `hidden`
+   * to keep the category out of the ordinary visible list while retaining lookup.
    * @returns Wrapper for the lazily loaded category.
    */
   registerPalette<T>({
@@ -826,8 +862,23 @@ export class CommandPalette extends View<CommandPaletteState> {
 }
 
 /**
- * Base abstract class dictating the structure and behavior of a command palette category.
- * * @template T The type of item data specific to this category.
+ * Base contract and shared behavior for a command-palette category.
+ *
+ * Subclasses expose reactive source items, define searchable text with
+ * `criteria`, and convert domain items into `CommandItem` rows. The base class
+ * handles case-insensitive filtering, item limits, shared palette-state updates,
+ * non-selectable async status, and latest-wins asynchronous loading.
+ *
+ * @typeParam T - Domain item type stored by the category.
+ * @remarks
+ * Implement `allItems`, `criteria`, and `renderItem()` in each subclass. For
+ * async work use `loadItemsLatest()` or `runAsyncLatest()` so an older request
+ * cannot overwrite a newer result; pass the provided abort signal where
+ * supported. Override `onDispose()` to release category-owned resources. Stable
+ * command keys should be assigned by `renderItem()` when results can reorder.
+ *
+ * @see CommandPalette
+ * @see CommandItem
  */
 export abstract class CommandCategory<T> {
   /** The reactive source array for all raw items in the category. */
@@ -979,7 +1030,16 @@ export abstract class CommandCategory<T> {
 }
 
 /**
- * Built-in category for navigating between other loaded categories.
+ * Built-in category that lets users navigate among registered palette categories.
+ *
+ * The category is intentionally hidden from ordinary top-level listings and is
+ * activated by the palette navigator. It only exposes categories that have been
+ * loaded, using their current names/descriptions for filtering and display. Its
+ * item actions switch the active category without closing the palette, and its
+ * toggle controls enable or disable categories through palette settings.
+ *
+ * @see CommandPalette
+ * @see CommandCategory
  */
 class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
   /** Visible categories exposed to the navigator. */
@@ -1017,7 +1077,19 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
 }
 
 /**
- * Built-in category for handling arbitrary user text prompts and boolean confirmations.
+ * Internal category that renders prompt and confirmation sessions inside the palette.
+ *
+ * A prompt temporarily captures the current query/category, presents the message
+ * and fixed Ok/Cancel choices, then restores the prior palette context when it
+ * resolves. `prompt()` returns entered text or `null`; `confirm()` maps Ok/Cancel
+ * to a boolean. Closing the palette cancels a pending session.
+ *
+ * @remarks
+ * This is owned by `CommandPalette`; register and manage sessions through the
+ * public `prompt()` and `confirm()` methods rather than creating another instance.
+ *
+ * @see CommandPalette.prompt
+ * @see CommandPalette.confirm
  */
 class PromptCategory extends CommandCategory<string> {
   /** Prompt text shown in the palette header. */
@@ -1142,7 +1214,22 @@ export type Command = {
   checkCallback?: (checking: boolean) => boolean | void;
 };
 
-/** Hidden category that exposes the app's registered command list. */
+/**
+ * Hidden command-palette category and registry for executable app commands.
+ *
+ * `Commands` stores commands by stable ID and mirrors the registry into reactive
+ * items for palette rendering. It supports lookup, availability checks, removal,
+ * and execution. A command with `checkCallback` uses the check-then-execute
+ * convention; otherwise its optional callback is invoked directly.
+ *
+ * @remarks
+ * This registry is for in-app UI commands, not model/API tools. Use the app's
+ * `ToolsAPI` for callable tools with argument schemas. Re-registering an ID
+ * replaces the previous command and logs a warning.
+ *
+ * @see Command
+ * @see CommandPalette
+ */
 export class Commands extends CommandCategory<Command> {
   private _commands: Map<string, Command>;
   /** Reactive array mirrored from the internal command map. */

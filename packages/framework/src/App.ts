@@ -9,44 +9,32 @@ import { PanelContainerSerialized } from "./Workspace/Types.ts";
 export { App };
 
 /**
- * Abstract base class representing the main application shell.
+ * Host shell shared by concrete applications built on the Touch Grass framework.
  *
- * Provides core functionality for event handling, state management,
- * command palette integration, history navigation, and data persistence.
- *
- * Subclasses must implement the `onload` and `onunload` members.
- *
- * @template App - The concrete application type.
- *
- * @extends ETarget
- *
- * @property {BrowserConsole} console - The application's console for logging and debugging.
- * @property {HTMLElement} contentEl - The main content element for the application UI.
- * @property {AppState} state - The current application state.
- * @property {ETarget[]} target - Stack of event targets for keyboard and command events.
- * @property {CommandPaletteV2<App>} commandPalette - The application's command palette.
- *
- * @constructor
- * @param {Document} doc - The document object for DOM manipulation.
- * @param {string} _title - The default title of the application.
- *
- * @method historyPush - Pushes a new entry onto the application's history stack.
- * @method historyPop - Pops the latest entry from the application's history stack and navigates back.
- * @method saveData - Saves application data to local storage.
- * @method loadData - Loads application data from local storage.
- * @method loadJSON - Loads and parses JSON data from a given URL.
- * @method uploadFile - Prompts the user to upload a file and processes its content.
- * @method downloadFile - Triggers a download of the given data as a JSON file.
- *
- * @abstract
- * @method onload - Called when the application is loaded and ready.
- * @abstract
- * @method onunload - Called before the application is unloaded; should return true to allow unload.
+ * `App` composes the application-facing services: the injected platform bridge and
+ * file facade, a workspace/layout controller, and the singleton command palette.
+ * It mounts the workspace into the document, initializes palette settings, and
+ * invokes the subclass lifecycle hooks. Feature-specific settings, models, and
+ * plugin registration remain the responsibility of the concrete app.
  *
  * @remarks
- * - Handles keyboard events and delegates them to the current event target.
- * - Integrates with browser history and prevents accidental page unloads.
- * - Provides utility methods for data import/export and persistence.
+ * Construct this class only after the host has selected a `PlatformBridge` and a
+ * serializable default layout. Implement `onload()` to initialize app data and
+ * register views/plugins. Implement `onunload()` to decide whether host shutdown
+ * is allowed. The framework does not own or infer app-specific data migrations.
+ *
+ * @example
+ * ```ts
+ * class ReaderApp extends App {
+ *   async onload() { await this.initializeReader(); }
+ *   onunload() { return true; }
+ *   getDefaultWorkspaceLayout() { return createDefaultLayout(); }
+ * }
+ * ```
+ *
+ * @see Workspace
+ * @see CommandPalette
+ * @see PlatformBridge
  */
 abstract class App {
   /** Console instance for app-level logs and diagnostics. */
@@ -196,6 +184,29 @@ abstract class App {
   }
 }
 
+/**
+ * Convenience facade for framework configuration, assets, and user files.
+ *
+ * `Files` delegates storage and file operations to the `PlatformBridge` supplied
+ * to its owning `App`. It provides typed JSON helpers and upload/download
+ * workflows without making callers depend directly on Capacitor, Electron IPC,
+ * or browser file APIs.
+ *
+ * @remarks
+ * Configuration values are namespaced with `setting-`; file paths and their
+ * security rules are ultimately enforced by the active platform adapter. Import
+ * methods report parse/read failures through the optional callbacks rather than
+ * throwing them to the caller.
+ *
+ * @example
+ * ```ts
+ * const settings = await app.files.loadConfigObject<MySettings>("reader");
+ * await app.files.saveConfigObject("reader", { ...settings, fontSize: 18 });
+ * ```
+ *
+ * @see App
+ * @see PlatformBridge
+ */
 export class Files {
   console = new BrowserConsole(true, `Files:`);
 

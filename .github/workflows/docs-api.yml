@@ -1,0 +1,42 @@
+name: Build framework API docs
+
+on:
+  pull_request:
+    paths:
+      - "packages/framework/src/**"
+      - "packages/framework/package.json"
+      - "packages/framework/tsconfig.json"
+      - "packages/framework/tsconfig.typedoc.json"
+      - "typedoc.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/docs-api.yml"
+      - ".github/workflows/release-api-docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generated-framework-api:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Regenerate framework API docs
+        run: npm run docs:api
+
+      - name: Verify generated Markdown is available
+        run: |
+          test -s dist/docs/api/framework/README.md
+          test -s dist/docs/api/framework/classes/CommandPalette.md

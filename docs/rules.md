@@ -1,15 +1,33 @@
-# Rules
+# Project coding rules
 
-## TypeScript
+Follow the touched file's existing style and configured ESLint/Prettier rules. These project-specific rules capture behavior and design intent that a formatter cannot express.
 
-- An arrow function must not have brackets if it's only one line of code.
-- Every method should return this if it's not returning something else.
-- Keep tiny callbacks and transforms as concise arrow functions, especially DOM handlers, mappers, and one-line reactive helpers.
-- Use fluent mutators for builders, registrars, and lifecycle helpers so call chains stay readable.
-- Prefer `van.state` and `van.derive` for syncing app, view, and derived state instead of maintaining mirrored variables by hand.
-- When a command-palette callback decides whether the palette stays open, return an explicit boolean instead of relying on side effects.
+## TypeScript and reactive state
+
+- Prefer explicit types for public contracts; use `unknown` or narrow unions instead of `any`.
+- Keep small callbacks concise when readable. Use braces for multi-step logic, error paths, and lifecycle cleanup.
+- Use fluent mutators for builders, registrars, and lifecycle helpers when the API supports it.
+- Use `van.state` and `van.derive` for local/derived reactive state instead of manually mirrored variables. Guard two-way synchronization to avoid loops.
+- Replace arrays/objects in VanJS state rather than relying on in-place mutation.
+- Return an explicit boolean from command-palette click callbacks: `true` closes the palette, `false` keeps it open.
+- Give dynamically reordered palette commands stable keys; async status does not belong in selectable items.
+
+## UI, lifecycle, and accessibility
+
+- Prefer semantic controls (`button`, `input`, etc.) over clickable generic elements. Preserve labels, focus visibility, keyboard operation, and status announcements.
+- Pair listeners, timers, observers, and pending work with cleanup in the owning view/component/plugin lifecycle.
+- Keep singleton view detach/reuse separate from final destruction and resource disposal.
+- Use the shared framework UI primitives when they fit; avoid unowned global listeners and constructor-time side effects.
 
 ## CSS
 
-- Use variables for all colors, sizing, and spacing, etc.
-- Define colors, spacing, sizing, radii, and shadows as custom properties first, then consume them through `var()`.
+- Define and reuse custom properties for colors, spacing, sizing, radii, and shadows; use semantic tokens where possible.
+- Keep app-wide tokens in `src/main.css`, framework controls in `packages/framework/src/*.css`, and plugin-specific styles beside the plugin.
+- Preserve keyboard-visible states, touch target sizing, reduced-motion behavior, and responsive/safe-area considerations when changing interactive styles.
+
+## Security and compatibility
+
+- Treat persisted files, imported settings, plugin source, and IPC payloads as untrusted input; validate at the boundary.
+- External plugins are trusted arbitrary JavaScript, not sandboxed. Preserve platform gates, path/name checks, and Electron preload isolation.
+- Keep the shared framework package independent of app aliases and platform implementations.
+- Preserve compatibility with saved workspace/settings data or provide an explicit migration/fallback.

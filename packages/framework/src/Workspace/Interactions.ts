@@ -3,6 +3,29 @@ import { View, LayoutController } from "./State";
 import { ViewContainer, SplitIntent, PanelContainer, ViewContainerElement } from "./Types";
 import { Platform } from "../Platform";
 
+/**
+ * Coordinates pointer-driven view movement, panel splitting, and resizing.
+ *
+ * The controller tracks one active tab-drag or divider-resize session at a time.
+ * Tab drags resolve a target view container, insertion index, and optional split
+ * intent before delegating the structural change to `LayoutController`. Resize
+ * sessions update the flex sizes of adjacent panels and enforce a minimum size.
+ *
+ * @remarks
+ * Pointer listeners are scoped to an `AbortController` and pointer capture. Call
+ * `reset()` or `destroy()` when the owning workspace interaction surface is
+ * removed so capture, listeners, drop indicators, and temporary body styles are
+ * cleared even if the pointer sequence is cancelled.
+ *
+ * @example
+ * ```ts
+ * const drag = new WorkspaceDragController(layout);
+ * drag.startTabDrag(viewState, sourcePanel, pointerEvent);
+ * ```
+ *
+ * @see LayoutController.moveView
+ * @see WorkspaceRenderer
+ */
 export class WorkspaceDragController {
   public sourcePanel: ViewContainer | null = null;
   public targetPanel: ViewContainer | null = null;

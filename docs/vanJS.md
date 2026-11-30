@@ -1,187 +1,74 @@
 # VanJS in Touch Grass Bible
 
-This guide explains how VanJS is used in this codebase.
-It is not a general VanJS tutorial. It shows the patterns already used in app, framework, and plugins.
+This is the repository's VanJS usage guide, not a general tutorial. The framework package and app use `vanjs-core` for DOM composition and reactive state.
 
-## Core Pattern
-
-Most UI in this repo follows this shape:
-
-1. Create state with `van.state(...)` or `commandPalette.useVanState(...)`.
-2. Build DOM with `van.tags` helpers.
-3. Use reactive functions `() => ...` for dynamic class/style/content.
-4. Use `van.derive(...)` for syncing state and side effects.
-5. Mount with `van.add(...)` or return a root element from `create()`.
-
-## Imports You Will Usually Write
+## Imports and DOM composition
 
 ```ts
-import van, { State } from "vanjs-core";
-const { div, button, input, span } = van.tags;
+import van, { type State } from "vanjs-core";
+
+const { button, div, input, span } = van.tags;
+const selected: State<boolean> = van.state(false);
+
+const element = div(
+  { class: () => (selected.val ? "item selected" : "item") },
+  () => (selected.val ? "Selected" : "Not selected"),
+  button({ onclick: () => (selected.val = !selected.val) }, "Toggle"),
+);
 ```
 
-- Use `State<T>` when you want explicit state typing.
-- Pull only needed tags from `van.tags`.
+Use function children or function-valued props for content/class/style that should update from state. Prefer semantic native controls for actions and preserve keyboard/focus behavior.
 
-## Which State API To Use Here
+## Choose the state owner
 
-### `commandPalette.useVanState(...)`
+### Palette/view history state
 
-Use this for state that should follow command-palette history/context and integrate with app navigation behavior.
-
-Example (used in `VerseScreen` and app-level verse state):
+`CommandPalette` inherits the framework view state controller. Use `commandPalette.useState(value)` for atoms that should be captured with palette navigation snapshots and undo. Views can use their inherited state controller in the same way.
 
 ```ts
-readonly verseState = this.commandPalette.useVanState(new VerseRef("GENESIS", 1, 1))
-readonly translationState = this.commandPalette.useVanState<translation>("KJV")
+readonly verseState = this.commandPalette.useState(new VerseRef("GENESIS", 1, 1));
+readonly translationState = this.commandPalette.useState<translation>("KJV");
 ```
 
-### `van.state(...)`
+This returns VanJS state (`.val`), not an older `.get()` / `.set()` wrapper. It is not named `useVanState` in the current source.
 
-Use this for local UI state that does not need palette history snapshots.
+### Local transient state
 
-Example:
+Use `van.state(...)` for state local to a component/view and not intended to participate in palette history.
 
 ```ts
 const isAddingTag = van.state(false);
 const newTag = van.state("");
 ```
 
-### Legacy `useState(...)`
+### Derived state
 
-`commandPalette.useState(...)` returns the framework wrapper state (`PaletteState`), not native Van state.
-Use this only where existing code still depends on `.get()` / `.set()` style APIs.
-
-## Reactive Rendering Pattern
-
-Use function children and function props for live updates.
-
-```ts
-return div(
-  {
-    class: () => (selected.val ? "item active" : "item"),
-  },
-  () => (selected.val ? "Selected" : "Not selected"),
-);
-```
-
-Patterns in this repo:
-
-- Dynamic class names for active verses/titles.
-- Dynamic style strings (for example, drag bubble position).
-- Conditional sections rendered by `() => condition ? div(...) : div()`.
-
-## `van.derive(...)` in This Repo
-
-`van.derive` is used for two main jobs:
-
-1. Keep states synchronized.
-2. Run side effects when dependencies change.
-
-Example pattern from app/view sync:
+Use `van.derive(...)` for genuinely derived values and state synchronization. It runs immediately to initialize and re-runs asynchronously when dependencies change (per the installed VanJS behavior). Guard assignments with equality or domain-specific comparisons to prevent reactive loops.
 
 ```ts
 van.derive(() => {
-  const activeView = this.workspace.layoutController.activeView.val;
+  const activeView = this.workspace.layout.activeView.val;
   if (!(activeView instanceof VerseScreen)) return;
 
   const viewVerse = activeView.state.verse.val;
-  if (!this.verseState.val.isSame(viewVerse)) {
-    this.verseState.val = viewVerse;
-  }
+  if (!this.verseState.val.isSame(viewVerse)) this.verseState.val = viewVerse;
 });
 ```
 
-Use guards to avoid loops:
+## Mounting and updating
 
-- Compare new/old values before assignment.
-- Prefer domain equality checks (like `isSame(...)`) for object values.
+- Return a root element from a view's `create()` method, or use `van.add(target, child)` for intentionally injected contextual UI.
+- Replace arrays/objects when updating state: `items.val = [...items.val, nextItem]`. Do not rely on mutating a reactive collection in place.
+- Event handlers commonly update local state inline; use `oninput` for text input and read the value from the event target.
+- Follow the owner lifecycle for listeners, timers, observers, and other resources. Views distinguish `detach()` (reusable instance) from `destroy()` (final cleanup); components can register unload callbacks.
+- For async list results, preserve stable item identity, keep status outside the selectable list, and ignore obsolete completions. See `packages/framework/src/CommandPalette.ts` and `CommandPalette.async.test.ts`.
 
-## Mounting UI
+## Useful examples
 
-Two common mounting paths are used:
+- `src/main.ts` - app-level verse state synchronization.
+- `src/ui/VerseScreen.ts` - reactive reader state and view lifecycle.
+- `src/plugins/KnowledgeBase/KnowledgeBase.ts` - palette categories and workspace views.
+- `packages/framework/src/CommandPalette.ts` - palette API, history, and latest-wins async category helpers.
+- `packages/framework/src/Workspace/State.ts` - view state controller and layout tree.
 
-1. Return a root element from a `create()` method (views/components).
-2. Use `van.add(target, child)` for contextual or injected UI.
-
-Example (`Bookmarks` action menu style):
-
-```ts
-van.add(
-  verseInfo.element,
-  div(
-    () => div(...usedTags.val.map(tag => button(tag))),
-    () => (isAddingTag.val ? input({ value: newTag.val }) : button("Add")),
-  ),
-);
-```
-
-## Updating Arrays and Objects Safely
-
-Do not rely on in-place mutation for reactivity.
-When updating array/object state, assign a fresh value to `.val`.
-
-Good:
-
-```ts
-items.val = [...items.val, nextItem];
-```
-
-Also used in repo to force refresh after nested behavior:
-
-```ts
-this.verseActions.val = [...this.verseActions.val];
-```
-
-## Event Handler Style
-
-Inline handlers are the normal pattern:
-
-```ts
-button({
-  onclick: () => {
-    isAddingTag.val = true;
-  },
-});
-```
-
-For input:
-
-```ts
-input({
-  value: newTag.val,
-  oninput: e => (newTag.val = (e.target as HTMLInputElement).value),
-});
-```
-
-## Lifecycle and Cleanup
-
-When a UI object owns timers/listeners, clean them up in lifecycle hooks.
-
-Pattern used in `VerseScreen`:
-
-```ts
-onUnmount(): void {
-  this.scrollBubbleLifecycle?.destroy()
-  this.scrollBubbleLifecycle = null
-}
-```
-
-## Practical Checklist
-
-When adding new VanJS UI in this project:
-
-1. Choose state API: `useVanState` (palette-scoped) or `van.state` (local).
-2. Build with `van.tags` and reactive function children/props.
-3. Use `van.derive` only for true synchronization/side effects.
-4. Guard assignments to prevent reactive ping-pong loops.
-5. Reassign arrays/objects instead of mutating in place.
-6. Clean up listeners/timers in teardown hooks.
-
-## File Examples to Copy From
-
-- `src/main.ts` for app-level state bridges with `van.derive`.
-- `src/ui/VerseScreen.ts` for reactive view rendering and lifecycle cleanup.
-- `src/plugins/Bookmarks.ts` for dynamic contextual UI with `van.add`.
-- `packages/framework/src/CommandPalette.ts` for `useState` vs `useVanState` APIs.
-- `packages/framework/src/PaletteStateController.ts` for palette-scoped Van state behavior.
+For the official VanJS API reference, use the links in [`vanJS-official.md`](vanJS-official.md).

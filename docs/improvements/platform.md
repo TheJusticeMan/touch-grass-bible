@@ -1,61 +1,21 @@
-# Platform Improvements
+# Platform improvement review prompts
 
-This page covers runtime adapters, Electron shell code, and packaging.
+Candidate work for a future platform/security review. These notes do not assert a vulnerability or current defect; inspect the current implementation, OS-specific behavior, and tests before changing contracts.
 
-## `src/platform/browserFileIO.ts`
+## Shared bridge and filesystem
 
-- High: resolve or reject cleanly when file picking is canceled.
-- Medium: tighten temporary element/object URL cleanup behavior.
-- Medium: prefer modern browser file APIs where available with fallback paths.
+- `packages/framework/src/PlatformBridge.ts` and `src/platform/`: Are storage/file capabilities consistent across Electron and Capacitor, and are cancellation, not-found, permission, and parse failures distinguishable enough for callers?
+- `src/platform/capacitor.ts`: Review path normalization, app-data versus exported-file locations, and safe writes against current Capacitor APIs.
+- `src/platform/electron.ts`, `src/electron/preload.js`, and `src/electron/electron.js`: Keep renderer access narrow, validate IPC arguments and path boundaries, and test missing bridge and failure cases.
+- `src/platform/current.ts` and `esbuild.config.mjs`: Build targets currently accept `capacitor` and `electron`; the browser bundle uses the Capacitor target. Keep target selection and docs aligned.
 
-## `src/platform/electron.ts`
+## Shell, CSP, and release flow
 
-- High: rely on native dialogs/bridge-first flows for file operations.
-- Medium: improve typed error mapping for bridge failures and parse errors.
-- Medium: expand malformed payload and missing bridge method coverage.
+- `esbuild.config.mjs` and `src/electron/index.html`: Verify effective CSP after staging, especially when enabling external plugins, Blob modules, workers, or networked providers.
+- `scripts/electron/` and `src/electron/forge.config.js`: Add artifact smoke checks when changing packaging, signing, platform makers, or generated icon paths.
+- `.github/workflows/static.yml`, `release-electron.yml`, `release-android.yml`, and `release-ios.yml`: Confirm workflow commands and artifact paths against root scripts before editing.
+- Bundle scripts and `npm run lint` can invoke `data:prepare`; account for network access and generated data changes during verification.
 
-## `src/platform/capacitor.ts`
+## Local MCP service
 
-- High: harden path normalization and parent traversal rejection.
-- High: ensure not-found is distinguishable from permission/disk failures.
-- Medium: use safer write paths for user data and JSON content.
-
-## `src/platform/current.ts`
-
-- Medium: centralize unsupported-target diagnostics and fallback behavior.
-
-## `src/platform/types.ts`
-
-- Medium: define richer typed errors to distinguish validation, permission, parse, and not-found classes.
-
-## `src/electron/electron.js`
-
-- High: verify sandbox/navigation hardening remains strict in production builds.
-- High: validate IPC payload size and type boundaries consistently.
-- Medium: improve atomic write strategy and corruption recovery.
-
-## `src/electron/preload.js`
-
-- High: validate all bridge arguments at preload boundary.
-- Medium: freeze exposed API shape for easier auditing.
-
-## `src/electron/index.html`
-
-- Medium: reduce inline boot logic and keep loading states deterministic.
-- Medium: align loading behavior with real startup lifecycle events.
-
-## `src/electron/forge.config.js`
-
-- Medium: keep platform icon/signing metadata synchronized across makers.
-- Medium: add packaging smoke checks for release artifacts.
-
-## `src/electron/package.json`
-
-- Medium: avoid version/config drift with root package metadata.
-- Medium: remove unused desktop dependencies/scripts.
-
-## Cross-platform themes
-
-- High: standardize path validation, typed errors, and safe writes across all adapters.
-- High: test unhappy paths consistently (permission denial, malformed JSON, missing files).
-- Medium: centralize package/icon/version metadata generation from one source of truth.
+For `src/electron/mcp-server.js`, preserve loopback-only binding, bearer authorization, request/session bounds, allowed-origin checks, read-only tool behavior, token-file permissions, and shutdown. Add focused security/runtime tests for any changed request validation.
