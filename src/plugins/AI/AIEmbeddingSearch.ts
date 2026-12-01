@@ -3,7 +3,6 @@ import { VerseRef } from "src/models/VerseRef";
 import { AICategoryID } from "src/plugins/categoryIDs";
 import type AIPlugin from "./AI";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
-import { SettingsCategoryID } from "@touchgrass/framework";
 
 type EmbeddingSearchCommand = { type: "query"; query: string } | { type: "hit"; hit: EmbeddingSearchHit };
 
@@ -65,7 +64,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
         items.push({
           title: "No OpenAI API key set",
           description: "OpenAI embeddings need a key. Ollama fallback is used if local server is available.",
-          click: () => (this.updateViewState({ topCategory: SettingsCategoryID }), false),
+          click: () => (this.plugin.app.settingsUI.openPage("ai"), false),
         });
       }
 

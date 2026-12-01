@@ -1,9 +1,10 @@
 import "./App.css";
 import { CommandPalette } from "./CommandPalette.ts";
-import { State, van } from "./index.ts";
+import type { State } from "vanjs-core";
 import { BrowserConsole } from "./MyBrowserConsole";
 import type { PlatformBridge } from "./PlatformBridge.ts";
-import { RootSettingPage } from "./SettingPage.ts";
+import { SettingsUI } from "./SettingPage.ts";
+import type { RootSettingPage } from "./SettingPage.ts";
 import "./toTitleCase.ts";
 import { Workspace } from "./Workspace";
 import { PanelContainerSerialized } from "./Workspace/Types.ts";
@@ -16,8 +17,9 @@ export { App };
  * `App` composes the application-facing services: the injected platform bridge and
  * file facade, a workspace/layout controller, and the singleton command palette.
  * It mounts the workspace into the document, initializes palette settings, and
- * invokes the subclass lifecycle hooks. Feature-specific settings, models, and
- * plugin registration remain the responsibility of the concrete app.
+ * constructs the app-wide settings registry/navigation service. Feature-specific
+ * page contents, models, and plugin registration remain the responsibility of
+ * the concrete app.
  *
  * @remarks
  * Construct this class only after the host has selected a `PlatformBridge` and a
@@ -36,6 +38,7 @@ export { App };
  *
  * @see Workspace
  * @see CommandPalette
+ * @see SettingsUI
  * @see PlatformBridge
  */
 abstract class App {
@@ -54,8 +57,13 @@ abstract class App {
   /** Shared command palette instance used across the app shell. */
   commandPalette: CommandPalette;
 
-  /** Root setting pages for the application. */
-  rootSettingPages: State<RootSettingPage[]> = van.state([]);
+  /** Framework-owned settings registry and direct page navigation API. */
+  readonly settingsUI: SettingsUI;
+
+  /** @deprecated Use `settingsUI.pages`. */
+  get rootSettingPages(): State<RootSettingPage[]> {
+    return this.settingsUI.pages as State<RootSettingPage[]>;
+  }
 
   files: Files;
 
@@ -80,6 +88,7 @@ abstract class App {
     this.workspace = new Workspace(this.contentEl, layout, this);
 
     this.commandPalette = new CommandPalette(this);
+    this.settingsUI = new SettingsUI(this);
 
     this.workspace.layout.registerView("command-palette", () => this.commandPalette);
     // this.commandPalette = new UnifiedCommandPalette(this);

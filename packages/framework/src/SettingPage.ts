@@ -1,7 +1,9 @@
 import { type IconNode } from "lucide";
 import van, { State } from "vanjs-core";
+import type { App } from "./App";
 import { CommandCategory, CommandItem, CommandPaletteState } from "./CommandPalette";
-import { slider, toggle } from "./UIComponents";
+import { dropdown, slider, toggle } from "./UIComponents";
+import type { DropdownOption } from "./UIComponents";
 import { stateMapping } from "./Workspace";
 
 /**
@@ -12,6 +14,7 @@ export type SettingSpecMap = {
   number: { value: State<number> };
   boolean: { value: State<boolean> };
   range: { value: State<number>; min: number; max: number; step?: number };
+  select: { value: State<string>; options: DropdownOption[] };
   button: { null: null };
 };
 
@@ -47,11 +50,16 @@ export type SettingActionButton = {
  * Shared shape for top-level and nested setting pages.
  */
 export type RootSettingPage = {
+  /** Stable app-wide identifier; if omitted, SettingsUI derives one from owner and label. */
+  id?: string;
   label: string;
   description?: string;
   icon?: IconNode;
   items: SettingsEntry[] | State<SettingsEntry[]>;
 };
+
+/** A root settings page after registration, with its stable navigation ID. */
+export type RegisteredSettingPage = RootSettingPage & { id: string };
 
 /**
  * A setting page that can contain nested settings entries.
@@ -129,6 +137,13 @@ const settingRenderers = {
       min: setting.min,
       max: setting.max,
       onchange: value => (setting.value.val = value),
+    }),
+
+  select: setting =>
+    dropdown({
+      value: setting.value,
+      options: setting.options,
+      ariaLabel: setting.label,
     }),
 
   button: () => input(),
@@ -249,6 +264,7 @@ export class SettingRootPageList extends CommandCategory<RootSettingPage> {
     state: stateMapping<CommandPaletteState>,
     public allItems: State<RootSettingPage[]>,
     private cb: (item: RootSettingPage) => void,
+    private readonly activePage?: State<RootSettingPage>,
   ) {
     super(state, "Settings", "Configure Touch Grass Bible settings");
   }
@@ -263,8 +279,83 @@ export class SettingRootPageList extends CommandCategory<RootSettingPage> {
     return {
       title: item.label,
       description: item.description ?? "",
+      className: () => (this.activePage?.val === item ? "active-category" : ""),
       click: () => (this.cb(item), this.updateViewState({ topCategory: SettingsPageCategoryID }), false),
       context: () => (this.cb(item), { topCategory: SettingsPageCategoryID }),
     };
+  }
+}
+
+/**
+ * App-wide registry and navigation API for root settings pages.
+ *
+ * `App` owns one instance, so settings-page and page-content categories are
+ * registered once by the framework. Plugins can register a page, inspect
+ * `app.settingsUI.pages`, and open a registered page by its stable ID.
+ */
+export class SettingsUI {
+  /** Reactive root settings-page registry. Every registered page has a stable ID. */
+  readonly pages = van.state<RegisteredSettingPage[]>([]);
+  /** The page currently shown by the settings-page category. */
+  readonly currentPage: State<RootSettingPage>;
+
+  constructor(private readonly app: App) {
+    this.currentPage = app.commandPalette.useState(emptySettingPage);
+    app.commandPalette.registerPalette({
+      id: SettingsCategoryID,
+      cfn: ({ state }) =>
+        new SettingRootPageList(state, this.pages, page => (this.currentPage.val = page), this.currentPage),
+    });
+    app.commandPalette.registerPalette({
+      id: SettingsPageCategoryID,
+      cfn: ({ state }) => new SettingPagePaletteCategory(state, this.currentPage),
+      hidden: true,
+    });
+  }
+
+  /** Registers a settings page and returns its stable ID for navigation. */
+  registerPage(page: RootSettingPage, ownerId = "app"): string {
+    const slug = page.label
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const id = page.id?.trim() || `${ownerId.trim() || "app"}:${slug || "page"}`;
+    if (this.pages.val.some(registeredPage => registeredPage.id === id)) {
+      throw new Error(`A settings page with ID "${id}" is already registered.`);
+    }
+
+    const registeredPage = { ...page, id };
+    this.pages.val = [...this.pages.val, registeredPage];
+    if (this.pages.val.length === 1) this.currentPage.val = registeredPage;
+    return id;
+  }
+
+  /** Removes a registered settings page by its ID. */
+  unregisterPage(id: string): boolean {
+    const page = this.pages.val.find(candidate => candidate.id === id);
+    if (!page) return false;
+
+    this.pages.val = this.pages.val.filter(candidate => candidate !== page);
+    if (this.currentPage.val === page) this.currentPage.val = this.pages.val[0] ?? emptySettingPage;
+    return true;
+  }
+
+  /** Opens the settings list, or opens one registered page directly by ID. */
+  openPage(id?: string): boolean {
+    if (!id) {
+      this.app.commandPalette.open({ topCategory: SettingsCategoryID });
+      return true;
+    }
+
+    const page = this.pages.val.find(candidate => candidate.id === id);
+    if (!page) {
+      this.app.commandPalette.open({ topCategory: SettingsCategoryID });
+      return false;
+    }
+
+    this.currentPage.val = page;
+    this.app.commandPalette.open({ topCategory: SettingsPageCategoryID });
+    return true;
   }
 }

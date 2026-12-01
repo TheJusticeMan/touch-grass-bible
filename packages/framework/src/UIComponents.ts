@@ -4,7 +4,42 @@ import { highlight, HighlightRule } from "./highlighter";
 import { renderIcon } from "./Icons";
 import "./UIComponents.css";
 
-const { div, input } = van.tags;
+const { div, input, option, select } = van.tags;
+
+/** Option used by a native select dropdown. */
+export type DropdownOption = {
+  label: string;
+  value: string;
+};
+
+/**
+ * Creates a native select backed by a plain or reactive value and option list.
+ *
+ * @param options - Current selection, available choices, optional accessible name, and callback.
+ * @returns The select element.
+ */
+export function dropdown(options: {
+  value: string | State<string>;
+  options: DropdownOption[];
+  onchange?: (value: string) => void;
+  ariaLabel?: string;
+}): HTMLSelectElement {
+  const value = typeof options.value === "string" ? van.state(options.value) : options.value;
+  const element = select(
+    {
+      class: "ui-select-input",
+      ...(options.ariaLabel ? { "aria-label": options.ariaLabel } : {}),
+      onchange: event => {
+        const selected = (event.currentTarget as HTMLSelectElement).value;
+        value.val = selected;
+        options.onchange?.(selected);
+      },
+    },
+    ...options.options.map(choice => option({ value: choice.value }, choice.label)),
+  );
+  van.derive(() => (element.value = value.val));
+  return element;
+}
 
 /**
  * Creates a checkbox-style switch control that supports a plain or reactive value.

@@ -1,28 +1,20 @@
 import info from "@build-info";
-import {
-  SettingPagePaletteCategory,
-  SettingRootPageList,
-  SettingsCategoryID,
-  SettingsPageCategoryID,
-} from "@touchgrass/framework";
 import { MAX_BASE_FONT_SIZE, MIN_BASE_FONT_SIZE } from "src/ui/pinchZoom";
 import van from "vanjs-core";
 import { DEFAULT_SETTINGS } from "../config/TGAppSettings";
 import Plugin from "../core/Plugin";
 
 /**
- * Registers the app Settings category and built-in Plugin Options category.
+ * Registers the app's built-in Settings pages.
  *
- * Settings actions are assembled by `SettingsCategory`; plugin enable/disable
- * rows are provided by the framework's `pluginOptions` category and the app's
- * internal plugin manager.
+ * The framework owns the shared settings-list and settings-page palette
+ * categories; this plugin only contributes app-specific page contents.
  *
  * @remarks
- * Registrations use the plugin lifecycle helper, so unloading this plugin
- * removes both categories. External plugin actions appear only when the host
- * has initialized the external-plugin runtime.
+ * Page registrations use the plugin lifecycle helper, so unloading this plugin
+ * removes its pages while framework-owned navigation remains available.
  *
- * @see SettingsCategory
+ * @see SettingsUI
  */
 export default class SettingsPlugin extends Plugin {
   /**
@@ -36,6 +28,7 @@ export default class SettingsPlugin extends Plugin {
       this.app.setFontSize(value, true);
     });
     this.registerSettingPage({
+      id: "appearance",
       label: "Appearance",
       description: "Customize the appearance of the app",
       items: [
@@ -51,6 +44,7 @@ export default class SettingsPlugin extends Plugin {
     });
 
     this.registerSettingPage({
+      id: "plugins",
       label: "Plugins",
       description: "Manage installed plugins",
       items: van.derive(
@@ -88,6 +82,7 @@ export default class SettingsPlugin extends Plugin {
       void refreshInstalledPlugins();
 
       this.registerSettingPage({
+        id: "external-plugins",
         label: "External plugins",
         description: "Install and manage external JavaScript plugins",
         items: van.derive(() => [
@@ -150,6 +145,7 @@ export default class SettingsPlugin extends Plugin {
     });
 
     this.registerSettingPage({
+      id: "extra",
       label: "Extra",
       description: "Manage extra app settings",
       items: [
@@ -221,18 +217,5 @@ export default class SettingsPlugin extends Plugin {
         },
       ],
     });
-
-    const currentSettingPage = this.app.commandPalette.useState(this.app.rootSettingPages.val[0]);
-
-    this.registerPalette(
-      SettingsCategoryID,
-      ({ state }) =>
-        new SettingRootPageList(state, this.app.rootSettingPages, item => (currentSettingPage.val = item)),
-    );
-    this.registerPalette(
-      SettingsPageCategoryID,
-      ({ state }) => new SettingPagePaletteCategory(state, currentSettingPage),
-      true, // hidden by default
-    );
   }
 }

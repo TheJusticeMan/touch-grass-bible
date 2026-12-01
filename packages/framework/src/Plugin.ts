@@ -259,19 +259,16 @@ export class ePlugin<AppType extends App = App> extends Component {
   }
 
   /**
-   * Registers a top-level settings page and removes it during unload.
+   * Registers a top-level settings page in `app.settingsUI.pages` and removes it on unload.
+   *
+   * If the page omits `id`, the framework derives one from this plugin's manifest ID and page label.
    *
    * @param settingPageConfig - Page label, description, and rendered entries.
    * @returns The current plugin instance for method chaining.
    */
   registerSettingPage(settingPageConfig: RootSettingPage): this {
-    this.app.rootSettingPages.val = [...this.app.rootSettingPages.val, settingPageConfig];
-    this.registerUnload(
-      () =>
-        (this.app.rootSettingPages.val = this.app.rootSettingPages.val.filter(
-          page => page !== settingPageConfig,
-        )),
-    );
+    const id = this.app.settingsUI.registerPage(settingPageConfig, this.manifest.id);
+    this.registerUnload(() => this.app.settingsUI.unregisterPage(id));
     return this;
   }
 

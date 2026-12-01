@@ -23,6 +23,7 @@ Use this index to find current project guidance. Source summaries describe the r
 ## Extensions, style, and review notes
 
 - [`external-plugins.md`](external-plugins.md) - trusted external plugin contract, installation, platform gates, and MCP server.
+- [`reactive-settings.md`](reactive-settings.md) - register plugin settings pages, bind controls to VanJS state, and persist reactive preferences.
 - [`CSS-FIX-TEMP.md`](CSS-FIX-TEMP.md) - current CSS ownership and contribution guide (legacy filename).
 - [`improvements/README.md`](improvements/README.md) - index to candidate review questions.
 - [`ux-audit-2026-09-12.md`](ux-audit-2026-09-12.md) - historical UX snapshot from the stated audit date; verify current behavior before acting on it.

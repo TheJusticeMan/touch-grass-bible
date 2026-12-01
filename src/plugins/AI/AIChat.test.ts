@@ -9,6 +9,13 @@ import { RequestHandler } from "./AIChat";
 import { AIChatView, AIChatViewID } from "./AIChatView";
 
 function makeAIApp() {
+  const pages = { val: [] as { id?: string; label: string; items: unknown }[] };
+  const settingsUI = {
+    pages,
+    registerPage: vi.fn((page: { id?: string }) => page.id ?? "ai"),
+    unregisterPage: vi.fn(() => true),
+    openPage: vi.fn(),
+  };
   return {
     files: {
       loadConfigObject: vi.fn().mockResolvedValue({}),
@@ -18,6 +25,8 @@ function makeAIApp() {
       registerPalette: vi.fn(),
       unregisterPalette: vi.fn(),
     },
+    settingsUI,
+    rootSettingPages: pages,
     addVerseAction: vi.fn(),
     removeVerseAction: vi.fn(),
     workspace: {

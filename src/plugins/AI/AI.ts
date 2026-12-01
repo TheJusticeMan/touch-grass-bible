@@ -5,9 +5,9 @@ import {
   MenuVan,
   View,
   stateMapping,
-  toggle,
   van,
 } from "@touchgrass/framework";
+import type { DropdownOption, SettingsEntry } from "@touchgrass/framework";
 import { BrainCircuit } from "lucide";
 import Plugin from "../../core/Plugin";
 import { VerseRef } from "../../models/VerseRef";
@@ -18,7 +18,6 @@ import { RequestHandler } from "./AIChat";
 import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
 import { AIChatView, AIChatViewID } from "./AIChatView";
-import { SettingsCategoryID } from "@touchgrass/framework";
 
 const { div, button, textarea, h3, ul, li, p, input, label } = van.tags;
 
@@ -105,6 +104,11 @@ const defaultAISettings: AIPluginSettings = {
   aiTrustAllTools: false,
 };
 
+const AI_MODEL_PRESETS = ["gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1", "gpt-6-luna"].map(model => ({
+  label: model,
+  value: model,
+}));
+
 function validateChatEndpoint(value: string): string {
   const endpoint = value.trim();
   let url: URL;
@@ -119,6 +123,64 @@ function validateChatEndpoint(value: string): string {
     throw new Error("The chat endpoint must use HTTP or HTTPS.");
   }
   return endpoint;
+}
+
+function getModelsEndpoint(chatEndpoint: string): string {
+  const url = new URL(validateChatEndpoint(chatEndpoint));
+  if (url.hostname.toLowerCase() === "api.openai.com") {
+    url.pathname = "/v1/models";
+  } else {
+    const chatPathSuffix = /\/v1\/chat\/completions\/?$/;
+    if (chatPathSuffix.test(url.pathname)) {
+      url.pathname = url.pathname.replace(chatPathSuffix, "/v1/messages/models");
+    } else {
+      url.pathname = `${url.pathname.replace(/\/+$/, "")}/v1/messages/models`;
+    }
+  }
+  url.search = "";
+  url.hash = "";
+  return url.toString();
+}
+
+function isModelRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseAvailableModels(payload: unknown): DropdownOption[] {
+  let rows: unknown[] = [];
+  if (Array.isArray(payload)) {
+    rows = payload;
+  } else if (isModelRecord(payload)) {
+    const key = ["data", "models", "items", "results"].find(candidate => Array.isArray(payload[candidate]));
+    const candidateRows = key ? payload[key] : undefined;
+    if (Array.isArray(candidateRows)) rows = candidateRows;
+  }
+
+  const models = new Map<string, DropdownOption>();
+
+  for (const row of rows) {
+    const fields = isModelRecord(row) ? row : undefined;
+    const value =
+      typeof row === "string"
+        ? row.trim()
+        : ([fields?.id, fields?.model, fields?.name]
+            .find(
+              (candidate): candidate is string =>
+                typeof candidate === "string" && candidate.trim().length > 0,
+            )
+            ?.trim() ?? "");
+    if (!value) continue;
+
+    const label =
+      [fields?.display_name, fields?.label, fields?.name, fields?.id, fields?.model]
+        .find(
+          (candidate): candidate is string => typeof candidate === "string" && candidate.trim().length > 0,
+        )
+        ?.trim() ?? value;
+    models.set(value, { label, value });
+  }
+
+  return Array.from(models.values());
 }
 
 /**
@@ -143,6 +205,20 @@ function validateChatEndpoint(value: string): string {
  */
 export default class AIPlugin extends Plugin {
   settings: AIPluginSettings = { ...defaultAISettings };
+  private apiKeySetting = van.state("");
+  private endpointSetting = van.state("");
+  private modelSetting = van.state("");
+  private trustedToolsSetting = van.state<string[]>([]);
+  private trustAllToolsSetting = van.state(false);
+  private availableModels = van.state<DropdownOption[]>([]);
+  private modelsLoading = van.state(false);
+  private modelsError = van.state("");
+  private modelRequestId = 0;
+  private modelRequestController?: AbortController;
+  private lastModelFetchConfig = "";
+  private settingsError = van.state("");
+  private settingsSaveQueue: Promise<void> = Promise.resolve();
+  private lastPersistedSettings = "";
   chat = new RequestHandler(this.app.toolsAPI, {
     authorizeToolCall: (tool, args) =>
       this.authorizeToolCall(this.app.toolsAPI.getToolIdentifier(tool), args),
@@ -170,6 +246,18 @@ export default class AIPlugin extends Plugin {
       aiTrustAllTools: saved.aiTrustAllTools === true,
     };
     this.chat.endpoint = this.settings.aiEndpoint;
+    this.chat.apiKey = this.settings.aiApiKey;
+    this.apiKeySetting.val = this.settings.aiApiKey;
+    this.endpointSetting.val = this.settings.aiEndpoint;
+    this.modelSetting.val = this.settings.aiModel;
+    this.trustedToolsSetting.val = [...this.settings.aiTrustedTools];
+    this.trustAllToolsSetting.val = this.settings.aiTrustAllTools;
+    this.lastPersistedSettings = JSON.stringify(this.settings);
+    this.lastModelFetchConfig = this.modelFetchConfig(this.settings.aiEndpoint, this.settings.aiApiKey);
+    this.registerUnload(() => this.cancelModelRequest());
+    this.registerAISettingsPage();
+    this.bindAISettings();
+    if (this.settings.aiApiKey) void this.refreshAvailableModels();
     this.registerPalette(AICategoryID, ({ state }) => new AICommandPalette(state, this));
     this.registerView(AIStudyViewID, () => new AIStudyView(this));
     this.registerView(AIChatViewID, () => new AIChatView(this));
@@ -189,7 +277,7 @@ export default class AIPlugin extends Plugin {
             {
               title: "AI API key not set",
               icon: BrainCircuit,
-              onClick: () => this.app.commandPalette.open({ topCategory: SettingsCategoryID }),
+              onClick: () => this.app.settingsUI.openPage("ai"),
             },
           ]).showAtMouseEvent(verseInfo.event);
           return;
@@ -222,6 +310,226 @@ export default class AIPlugin extends Plugin {
           .catch((err: unknown) => (text.val = `Error: ${err instanceof Error ? err.message : String(err)}`));
       },
     });
+  }
+
+  private registerAISettingsPage(): void {
+    this.registerSettingPage({
+      id: "ai",
+      label: "AI",
+      description: "Configure the AI provider, model, and tool permissions.",
+      items: van.derive((): SettingsEntry[] => {
+        const trustedTools = this.trustedToolsSetting.val;
+        const currentModel = this.modelSetting.val;
+        const availableModels = this.availableModels.val;
+        const modelOptions = [...(availableModels.length > 0 ? availableModels : AI_MODEL_PRESETS)];
+        const modelsLoading = this.modelsLoading.val;
+        const modelsError = this.modelsError.val;
+        if (!modelOptions.some(option => option.value === currentModel)) {
+          modelOptions.unshift({ label: `${currentModel} (current custom model)`, value: currentModel });
+        }
+        const error = this.settingsError.val;
+        return [
+          {
+            kind: "setting",
+            label: "OpenAI-compatible API key",
+            description: "Saved with this plugin's local settings and used for AI requests.",
+            type: "string",
+            value: this.apiKeySetting,
+          },
+          {
+            kind: "setting",
+            label: "Chat endpoint",
+            description: "Full HTTP or HTTPS chat-completions URL.",
+            type: "string",
+            value: this.endpointSetting,
+          },
+          {
+            kind: "setting",
+            label: "Chat model",
+            description: "Choose a model preset supported by your provider.",
+            type: "select",
+            value: this.modelSetting,
+            options: modelOptions,
+          },
+          {
+            kind: "action",
+            label: modelsLoading ? "Loading available models..." : "Refresh available models",
+            description:
+              modelsError ||
+              (availableModels.length > 0
+                ? `Loaded ${availableModels.length} model(s) from the provider.`
+                : "Fetch models from the configured provider model-list endpoint."),
+            click: () => {
+              if (!modelsLoading) void this.refreshAvailableModels();
+            },
+          },
+          {
+            kind: "action",
+            label: "Enter custom model name",
+            description: "Use a custom or local model ID not listed in the dropdown.",
+            click: () => void this.promptForCustomModel(),
+          },
+          {
+            kind: "setting",
+            label: "Trust all registered AI tools",
+            description: "When enabled, tool calls run without per-call approval, including plugin tools.",
+            type: "boolean",
+            value: this.trustAllToolsSetting,
+          },
+          {
+            kind: "action",
+            label: "Manage individually trusted AI tools",
+            description: `Preapproved tools: ${trustedTools.join(", ") || "none"}`,
+            click: () => void this.manageTrustedTools(),
+          },
+          ...(error
+            ? [
+                {
+                  kind: "action" as const,
+                  label: "AI settings need attention",
+                  description: error,
+                  click: () => {},
+                },
+              ]
+            : []),
+        ];
+      }),
+    });
+  }
+
+  private bindAISettings(): void {
+    van.derive(() => {
+      let endpoint: string;
+      try {
+        endpoint = validateChatEndpoint(this.endpointSetting.val);
+      } catch (error) {
+        this.lastModelFetchConfig = "";
+        this.cancelModelRequest();
+        this.settingsError.val = error instanceof Error ? error.message : String(error);
+        return;
+      }
+
+      const apiKey = this.apiKeySetting.val.trim();
+      const modelFetchConfig = this.modelFetchConfig(endpoint, apiKey);
+      if (modelFetchConfig !== this.lastModelFetchConfig) {
+        this.lastModelFetchConfig = modelFetchConfig;
+        void this.refreshAvailableModels();
+      }
+
+      const model = this.modelSetting.val.trim();
+      if (!model) {
+        this.settingsError.val = "The model name cannot be empty.";
+        return;
+      }
+
+      const snapshot: AIPluginSettings = {
+        aiApiKey: apiKey,
+        aiEndpoint: endpoint,
+        aiModel: model,
+        aiTrustedTools: [...this.trustedToolsSetting.val],
+        aiTrustAllTools: this.trustAllToolsSetting.val,
+      };
+      this.settings = snapshot;
+      this.chat.apiKey = snapshot.aiApiKey;
+      this.chat.endpoint = snapshot.aiEndpoint;
+      this.settingsError.val = "";
+      void this.queueSettingsSave(snapshot).catch(() => undefined);
+    });
+  }
+
+  private modelFetchConfig(endpoint: string, apiKey: string): string {
+    return JSON.stringify([endpoint, apiKey]);
+  }
+
+  private cancelModelRequest(): void {
+    this.modelRequestId += 1;
+    this.modelRequestController?.abort();
+    this.modelRequestController = undefined;
+    this.modelsLoading.val = false;
+  }
+
+  private async refreshAvailableModels(): Promise<void> {
+    const requestId = ++this.modelRequestId;
+    this.modelRequestController?.abort();
+    const controller = new AbortController();
+    this.modelRequestController = controller;
+    this.modelsLoading.val = true;
+    this.modelsError.val = "";
+    this.availableModels.val = [];
+
+    try {
+      const modelsEndpoint = getModelsEndpoint(this.endpointSetting.val);
+      const apiKey = this.apiKeySetting.val.trim();
+      const headers: Record<string, string> = { Accept: "application/json" };
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+      const response = await globalThis.fetch(modelsEndpoint, {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`Model list request failed with HTTP ${response.status}.`);
+
+      const payload: unknown = await response.json();
+      const models = parseAvailableModels(payload);
+      if (models.length === 0) throw new Error("The model list response contained no usable model IDs.");
+      if (requestId !== this.modelRequestId) return;
+
+      this.availableModels.val = models;
+    } catch (error) {
+      if (requestId !== this.modelRequestId || controller.signal.aborted) return;
+      this.modelsError.val = error instanceof Error ? error.message : String(error);
+      this.console.warn("Failed to load AI models:", error);
+    } finally {
+      if (requestId === this.modelRequestId) {
+        this.modelsLoading.val = false;
+        this.modelRequestController = undefined;
+      }
+    }
+  }
+
+  private queueSettingsSave(snapshot: AIPluginSettings): Promise<void> {
+    const serialized = JSON.stringify(snapshot);
+    const save = this.settingsSaveQueue.then(async () => {
+      if (serialized === this.lastPersistedSettings) return;
+      await super.saveSettings(snapshot);
+      this.lastPersistedSettings = serialized;
+    });
+    this.settingsSaveQueue = save.catch(error => {
+      const message = error instanceof Error ? error.message : String(error);
+      this.settingsError.val = `Could not save AI settings: ${message}`;
+      this.console.error("Failed to save AI settings:", error);
+    });
+    return save;
+  }
+
+  private async promptForCustomModel(): Promise<void> {
+    const value = await this.app.commandPalette.prompt("Enter a custom AI model identifier:");
+    if (value === null) return;
+
+    try {
+      await this.setModel(value);
+      this.settingsError.val = "";
+    } catch (error) {
+      this.settingsError.val = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  private async manageTrustedTools(): Promise<void> {
+    const availableTools = this.app.toolsAPI
+      .getTools()
+      .map(tool => this.app.toolsAPI.getToolIdentifier(tool));
+    const value = await this.app.commandPalette.prompt(
+      `Currently trusted: ${this.settings.aiTrustedTools.join(", ") || "none"}. Enter comma-separated tool names to preapprove. Available tools: ${availableTools.join(", ") || "none"}. Leave blank to clear.`,
+    );
+    if (value === null) return;
+
+    try {
+      await this.setTrustedTools(value);
+      this.settingsError.val = "";
+    } catch (error) {
+      this.settingsError.val = error instanceof Error ? error.message : String(error);
+    }
   }
 
   openStudyView(): void {
@@ -599,16 +907,19 @@ export default class AIPlugin extends Plugin {
   }
 
   async setChatEndpoint(value: string): Promise<void> {
-    this.settings.aiEndpoint = validateChatEndpoint(value);
-    this.chat.endpoint = this.settings.aiEndpoint;
-    await this.saveSettings();
+    const endpoint = validateChatEndpoint(value);
+    this.settings = { ...this.settings, aiEndpoint: endpoint };
+    this.endpointSetting.val = endpoint;
+    this.chat.endpoint = endpoint;
+    await this.queueSettingsSave({ ...this.settings });
   }
 
   async setModel(value: string): Promise<void> {
     const model = value.trim();
     if (!model) throw new Error("The model name cannot be empty.");
-    this.settings.aiModel = model;
-    await this.saveSettings();
+    this.settings = { ...this.settings, aiModel: model };
+    this.modelSetting.val = model;
+    await this.queueSettingsSave({ ...this.settings });
   }
 
   async setTrustedTools(value: string): Promise<void> {
@@ -627,19 +938,22 @@ export default class AIPlugin extends Plugin {
     if (unknown.length > 0) {
       throw new Error(`Unknown tool(s): ${unknown.join(", ")}.`);
     }
-    this.settings.aiTrustedTools = names;
-    await this.saveSettings();
+    this.settings = { ...this.settings, aiTrustedTools: names };
+    this.trustedToolsSetting.val = [...names];
+    await this.queueSettingsSave({ ...this.settings });
   }
 
   async setTrustAllTools(value: boolean): Promise<void> {
     const previous = this.settings.aiTrustAllTools;
     if (previous === value) return;
 
-    this.settings.aiTrustAllTools = value;
+    this.settings = { ...this.settings, aiTrustAllTools: value };
+    this.trustAllToolsSetting.val = value;
     try {
-      await this.saveSettings();
+      await this.queueSettingsSave({ ...this.settings });
     } catch (error) {
-      this.settings.aiTrustAllTools = previous;
+      this.settings = { ...this.settings, aiTrustAllTools: previous };
+      this.trustAllToolsSetting.val = previous;
       throw error;
     }
   }
@@ -658,23 +972,21 @@ export default class AIPlugin extends Plugin {
     const serialized = JSON.stringify(args);
     const preview = serialized.length > 500 ? `${serialized.slice(0, 497)}...` : serialized;
     return this.app.commandPalette.confirm(
-      `Allow the AI to run "${name}" once?\nArguments: ${preview}\n\nUse "Manage trusted AI tools" to skip future confirmations for a tool.`,
+      `Allow the AI to run "${name}" once?\nArguments: ${preview}\n\nUse AI settings: "Manage individually trusted AI tools" to skip future confirmations for a tool.`,
     );
   }
 }
 
 /**
- * Command-palette category for AI setup, permissions, chat, and questions.
+ * Command-palette category for AI questions, chat, and study workflows.
  *
- * It exposes provider/model settings, per-tool and global trust controls, links
- * to the chat/study views, and the current query as a sendable question. Replies
- * stream into reactive in-flight state and completed answers remain available
- * as palette items.
+ * It links to the AI settings page and the chat/study views, while the current
+ * query can be sent as a question. Replies stream into reactive in-flight state
+ * and completed answers remain available as palette items.
  *
  * @remarks
- * The palette prompts for settings through the host prompt flow. Tool trust
- * changes are persisted by `AIPlugin`; failures restore the displayed toggle
- * from the plugin's saved setting and surface an error item.
+ * Provider and permission settings are maintained by `AIPlugin`'s registered
+ * settings page; this palette remains focused on AI actions and responses.
  *
  * @see AIPlugin
  * @see AIEmbeddingSearchCategory
@@ -682,7 +994,6 @@ export default class AIPlugin extends Plugin {
 class AICommandPalette extends CommandCategory<string> {
   allItems = van.state<string[]>([]);
   criteria: Array<(item: string) => string> = [item => item];
-  private trustAllToolsState = van.state(false);
   private responses = van.state<{ question: string; answer: string }[]>([]);
   private inFlightResponse = van.state<{ question: string; answer: string; error?: string } | null>(null);
 
@@ -691,72 +1002,13 @@ class AICommandPalette extends CommandCategory<string> {
     public plugin: AIPlugin,
   ) {
     super(state, "AI Bible Assistant", "Ask the AI assistant questions about Bible verses and theology.");
-    this.trustAllToolsState.val = this.plugin.settings.aiTrustAllTools;
     this.extras = van.derive(() => {
       const items: CommandItem[] = [];
 
       items.push({
-        title: this.plugin.settings.aiApiKey ? "Update AI API key" : "Set AI API key",
-        description: this.plugin.settings.aiApiKey
-          ? "Replace the saved API key."
-          : "Enter an API key to enable AI requests.",
-        click: () =>
-          this.promptSetting("Enter your OpenAI-compatible API key:", async value => {
-            this.plugin.settings.aiApiKey = value.trim();
-            await this.plugin.saveSettings();
-          }),
-      });
-
-      items.push({
-        title: "Set AI chat endpoint",
-        description: `Current: ${this.plugin.settings.aiEndpoint}`,
-        click: () =>
-          this.promptSetting("Enter the full chat-completions URL (HTTP or HTTPS):", value =>
-            this.plugin.setChatEndpoint(value),
-          ),
-      });
-
-      items.push({
-        title: "Set AI model",
-        description: `Current model: ${this.plugin.settings.aiModel}`,
-        click: () => this.promptSetting("Enter the chat model name:", value => this.plugin.setModel(value)),
-      });
-
-      const trustAllTools = this.trustAllToolsState.val;
-      const trustAllToolsToggle = toggle({
-        checked: this.trustAllToolsState,
-        onclick: (event, state) => {
-          event.stopPropagation();
-          void this.plugin.setTrustAllTools(state.val).catch(error => {
-            this.trustAllToolsState.val = this.plugin.settings.aiTrustAllTools;
-            this.inFlightResponse.val = {
-              question: "AI tool permissions",
-              answer: "",
-              error: error instanceof Error ? error.message : String(error),
-            };
-          });
-        },
-      });
-      trustAllToolsToggle.setAttribute("aria-label", "Trust all registered AI tools");
-      items.push({
-        title: "Trust all registered AI tools",
-        description: trustAllTools
-          ? "On: every registered tool, including plugin tools, runs without per-call approval."
-          : "Off: AI tool calls need individual approval unless the tool is trusted below.",
-        extras: trustAllToolsToggle,
-      });
-
-      const availableTools = this.plugin.app.toolsAPI
-        .getTools()
-        .map(tool => this.plugin.app.toolsAPI.getToolIdentifier(tool));
-      items.push({
-        title: "Manage trusted AI tools",
-        description: `Preapprove without per-call prompts: ${this.plugin.settings.aiTrustedTools.join(", ") || "none"}`,
-        click: () =>
-          this.promptSetting(
-            `Currently trusted: ${this.plugin.settings.aiTrustedTools.join(", ") || "none"}. Enter comma-separated tool names to preapprove. Available tools: ${availableTools.join(", ") || "none"}. Leave blank to clear.`,
-            value => this.plugin.setTrustedTools(value),
-          ),
+        title: "Open AI settings",
+        description: "Configure the API key, endpoint, model, and tool permissions.",
+        click: () => (this.plugin.app.settingsUI.openPage("ai"), false),
       });
 
       items.push({
@@ -815,7 +1067,7 @@ class AICommandPalette extends CommandCategory<string> {
       click: () => {
         const apiKey = this.plugin.settings.aiApiKey;
         if (!apiKey) {
-          this.updateViewState({ topCategory: SettingsCategoryID });
+          this.plugin.app.settingsUI.openPage("ai");
           return false;
         }
         this.plugin.chat.apiKey = apiKey;
@@ -864,24 +1116,6 @@ class AICommandPalette extends CommandCategory<string> {
         return false;
       },
     };
-  }
-
-  private promptSetting(prompt: string, update: (value: string) => void | Promise<void>): false {
-    void this.plugin.app.commandPalette.prompt(prompt).then(async value => {
-      if (value === null) return;
-      try {
-        await update(value);
-        this.inFlightResponse.val = null;
-      } catch (error) {
-        this.inFlightResponse.val = {
-          question: "AI settings",
-          answer: "",
-          error: error instanceof Error ? error.message : String(error),
-        };
-      }
-      this.updateViewState({ topCategory: AICategoryID });
-    });
-    return false;
   }
 }
 

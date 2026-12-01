@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { van, type CommandItem, type CommandPaletteState, type stateMapping } from "@touchgrass/framework";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  van,
+  SettingPagePaletteCategory,
+  type CommandItem,
+  type CommandPaletteState,
+  type RootSettingPage,
+  type SettingsEntry,
+  type stateMapping,
+} from "@touchgrass/framework";
 import { ToolsAPI } from "../../core/ToolsAPI";
 import type TouchGrassBibleApp from "../../main";
 import { AICategoryID } from "../categoryIDs";
@@ -25,6 +33,19 @@ function makeState(): stateMapping<CommandPaletteState> {
 function makeAIApp() {
   const registerPalette = vi.fn((registration: AICommandPaletteRegistration) => registration.id);
   const confirm = vi.fn().mockResolvedValue(false);
+  const rootSettingPages = van.state<RootSettingPage[]>([]);
+  const settingsUI = {
+    pages: rootSettingPages,
+    registerPage: vi.fn((page: RootSettingPage) => {
+      rootSettingPages.val = [...rootSettingPages.val, page];
+      return page.id ?? "ai";
+    }),
+    unregisterPage: vi.fn((id: string) => {
+      rootSettingPages.val = rootSettingPages.val.filter(page => page.id !== id);
+      return true;
+    }),
+    openPage: vi.fn(),
+  };
   const app = {
     files: {
       loadConfigObject: vi.fn().mockResolvedValue({}),
@@ -34,7 +55,7 @@ function makeAIApp() {
       registerPalette,
       unregisterPalette: vi.fn(),
       confirm,
-      prompt: vi.fn(),
+      prompt: vi.fn().mockResolvedValue(null),
     },
     addVerseAction: vi.fn(),
     removeVerseAction: vi.fn(),
@@ -48,70 +69,266 @@ function makeAIApp() {
     console: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
     plugins: { plugins: new Map() },
     toolsAPI: new ToolsAPI(),
+    settingsUI,
+    rootSettingPages,
     verseState: { val: null },
     translationState: { val: "KJV" },
   } as unknown as TouchGrassBibleApp;
 
-  return { app, registerPalette, confirm };
+  return { app, registerPalette, confirm, rootSettingPages, settingsUI };
 }
+
+function pageItems(page: RootSettingPage): SettingsEntry[] {
+  return "val" in page.items ? page.items.val : page.items;
+}
+
+function setting(items: SettingsEntry[], label: string) {
+  const entry = items.find(item => item.kind === "setting" && item.label === label);
+  if (!entry || entry.kind !== "setting" || entry.type === "button") {
+    throw new Error(`Missing editable setting: ${label}`);
+  }
+  return entry;
+}
+
+const aiManifest = {
+  id: "ai",
+  name: "AI",
+  description: "AI study plugin",
+  version: "1.0",
+};
+
+beforeEach(() => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({ data: [] }),
+    } as unknown as Response),
+  );
+});
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
-describe("AI tool trust toggle", () => {
-  it("toggles automatic approval for every registered tool from the AI palette", async () => {
-    const { app, registerPalette, confirm } = makeAIApp();
-    const plugin = new AIPlugin(app, {
-      id: "ai",
-      name: "AI",
-      description: "AI study plugin",
-      version: "1.0",
-    });
+describe("AI settings page", () => {
+  it("registers reactive controls and persists provider and tool settings", async () => {
+    const { app, rootSettingPages, confirm } = makeAIApp();
+    const plugin = new AIPlugin(app, aiManifest);
     await plugin.onload();
 
-    const registration = registerPalette.mock.calls
-      .map(([value]) => value)
-      .find(value => value.id === AICategoryID);
-    expect(registration).toBeDefined();
-    const palette = registration!.cfn({ id: AICategoryID, state: makeState() });
-    const findToggle = () => {
-      const item = palette.extras.val.find(candidate => candidate.title === "Trust all registered AI tools");
-      expect(item).toBeDefined();
-      expect(item!.description).toContain("approval");
-      return item!.extras as HTMLInputElement;
-    };
-
-    const toggle = findToggle();
-    expect(toggle.type).toBe("checkbox");
-    expect(toggle.getAttribute("role")).toBe("switch");
-    expect(toggle.getAttribute("aria-label")).toBe("Trust all registered AI tools");
-    expect(toggle.checked).toBe(false);
-
-    toggle.click();
-    await vi.waitFor(() => expect(plugin.settings.aiTrustAllTools).toBe(true));
-    expect(app.files.saveConfigObject).toHaveBeenCalledWith(
-      "ai",
-      expect.objectContaining({ aiTrustAllTools: true }),
-    );
+    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    expect(page).toBeDefined();
+    const items = pageItems(page!);
+    const apiKey = setting(items, "OpenAI-compatible API key");
+    const endpoint = setting(items, "Chat endpoint");
+    const model = setting(items, "Chat model");
+    const trustAll = setting(items, "Trust all registered AI tools");
+    expect(apiKey.type).toBe("string");
+    expect(endpoint.type).toBe("string");
+    expect(model.type).toBe("select");
+    expect(model.type === "select" && model.options.some(option => option.value === "gpt-6-luna")).toBe(true);
+    expect(trustAll.type).toBe("boolean");
     expect(
-      palette.extras.val.find(candidate => candidate.title === "Trust all registered AI tools")?.description,
-    ).toContain("without per-call approval");
+      items.some(item => item.kind === "action" && item.label === "Manage individually trusted AI tools"),
+    ).toBe(true);
+
+    const settingsCategory = new SettingPagePaletteCategory(makeState(), van.state(page!));
+    const renderControl = (entry: SettingsEntry) =>
+      settingsCategory.renderItem(entry).extras as HTMLInputElement;
+    const apiKeyControl = renderControl(apiKey);
+    const endpointControl = renderControl(endpoint);
+    const modelControl = settingsCategory.renderItem(model).extras as HTMLSelectElement;
+    const trustAllControl = renderControl(trustAll);
+    apiKeyControl.value = "fixture-api-key";
+    apiKeyControl.dispatchEvent(new Event("change", { bubbles: true }));
+    endpointControl.value = "http://localhost:1234/v1/chat/completions";
+    endpointControl.dispatchEvent(new Event("change", { bubbles: true }));
+    modelControl.value = "gpt-6-luna";
+    modelControl.dispatchEvent(new Event("change", { bubbles: true }));
+    trustAllControl.click();
+
+    await vi.waitFor(() => {
+      expect(app.files.saveConfigObject).toHaveBeenCalledWith(
+        "ai",
+        expect.objectContaining({
+          aiApiKey: "fixture-api-key",
+          aiEndpoint: "http://localhost:1234/v1/chat/completions",
+          aiModel: "gpt-6-luna",
+          aiTrustAllTools: true,
+        }),
+      );
+    });
+    expect(plugin.settings.aiModel).toBe("gpt-6-luna");
+    expect(plugin.chat.apiKey).toBe("fixture-api-key");
+    expect(plugin.chat.endpoint).toBe("http://localhost:1234/v1/chat/completions");
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    expect(vi.mocked(globalThis.fetch).mock.calls[0][0]).toBe("http://localhost:1234/v1/messages/models");
 
     const authorizeToolCall = (
       plugin as unknown as {
         authorizeToolCall: (name: string, args: Record<string, unknown>) => Promise<boolean>;
       }
     ).authorizeToolCall.bind(plugin);
-    await expect(authorizeToolCall("some_registered_tool", {})).resolves.toBe(true);
+    await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(true);
     expect(confirm).not.toHaveBeenCalled();
 
-    findToggle().click();
+    trustAllControl.click();
     await vi.waitFor(() => expect(plugin.settings.aiTrustAllTools).toBe(false));
-    expect(
-      palette.extras.val.find(candidate => candidate.title === "Trust all registered AI tools")?.description,
-    ).toContain("need individual approval");
-    await expect(authorizeToolCall("some_registered_tool", {})).resolves.toBe(false);
+    await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(false);
     expect(confirm).toHaveBeenCalledOnce();
+
+    vi.mocked(app.commandPalette.prompt).mockResolvedValueOnce("ai:sift_verses_with_llm");
+    const manageTrustedTools = items.find(
+      item => item.kind === "action" && item.label === "Manage individually trusted AI tools",
+    );
+    if (manageTrustedTools?.kind === "action") manageTrustedTools.click();
+    await vi.waitFor(() => expect(plugin.settings.aiTrustedTools).toEqual(["ai:sift_verses_with_llm"]));
+    await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(true);
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an existing custom model selectable and accepts a new custom model", async () => {
+    const { app, rootSettingPages } = makeAIApp();
+    vi.mocked(app.files.loadConfigObject).mockResolvedValueOnce({ aiModel: "local-instruct-model" });
+    vi.mocked(app.commandPalette.prompt).mockResolvedValueOnce("provider-specific-model");
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+
+    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    expect(page).toBeDefined();
+    const items = pageItems(page!);
+    const model = setting(items, "Chat model");
+    expect(model.type).toBe("select");
+    expect(
+      model.type === "select" && model.options.some(option => option.value === "local-instruct-model"),
+    ).toBe(true);
+
+    const customModelAction = items.find(
+      item => item.kind === "action" && item.label === "Enter custom model name",
+    );
+    if (customModelAction?.kind === "action") customModelAction.click();
+    await vi.waitFor(() => expect(plugin.settings.aiModel).toBe("provider-specific-model"));
+    const updatedModel = setting(pageItems(page!), "Chat model");
+    expect(
+      updatedModel.type === "select" &&
+        updatedModel.options.some(option => option.value === "provider-specific-model"),
+    ).toBe(true);
+  });
+
+  it("loads available model options from the configured messages/models endpoint", async () => {
+    const { app, rootSettingPages } = makeAIApp();
+    vi.mocked(app.files.loadConfigObject).mockResolvedValueOnce({
+      aiApiKey: "test-api-key",
+      aiEndpoint: "https://models.example/base/v1/chat/completions",
+      aiModel: "existing-custom-model",
+    });
+    const fetchMock = vi.mocked(globalThis.fetch);
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        data: [{ id: "provider-model", name: "Provider Model" }],
+      }),
+    } as unknown as Response);
+
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    expect(page).toBeDefined();
+
+    await vi.waitFor(() => {
+      const model = setting(pageItems(page!), "Chat model");
+      expect(model.type === "select" && model.options.some(option => option.value === "provider-model")).toBe(
+        true,
+      );
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][0]).toBe("https://models.example/base/v1/messages/models");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        Authorization: "Bearer test-api-key",
+      },
+    });
+    const model = setting(pageItems(page!), "Chat model");
+    expect(
+      model.type === "select" && model.options.some(option => option.value === "existing-custom-model"),
+    ).toBe(true);
+  });
+
+  it("uses OpenAI's documented model-list route for api.openai.com", async () => {
+    const { app } = makeAIApp();
+    vi.mocked(app.files.loadConfigObject).mockResolvedValueOnce({ aiApiKey: "test-api-key" });
+    const plugin = new AIPlugin(app, aiManifest);
+
+    await plugin.onload();
+    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+
+    expect(vi.mocked(globalThis.fetch).mock.calls[0][0]).toBe("https://api.openai.com/v1/models");
+  });
+
+  it("surfaces model-list HTTP errors without exposing the API key", async () => {
+    const { app, rootSettingPages } = makeAIApp();
+    const apiKey = "test-secret-key";
+    vi.mocked(app.files.loadConfigObject).mockResolvedValueOnce({ aiApiKey: apiKey });
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      json: vi.fn(),
+    } as unknown as Response);
+
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    expect(page).toBeDefined();
+
+    await vi.waitFor(() => {
+      const refresh = pageItems(page!).find(
+        item => item.kind === "action" && item.label === "Refresh available models",
+      );
+      expect(refresh?.description).toContain("HTTP 403");
+      expect(refresh?.description).not.toContain(apiKey);
+    });
+  });
+
+  it("reports an invalid endpoint and leaves the last valid configuration intact", async () => {
+    const { app, rootSettingPages } = makeAIApp();
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+
+    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    expect(page).toBeDefined();
+    const items = pageItems(page!);
+    setting(items, "Chat endpoint").value.val = "javascript:alert(1)";
+
+    await vi.waitFor(() => {
+      expect(
+        pageItems(page!).some(item => item.kind === "action" && item.label === "AI settings need attention"),
+      ).toBe(true);
+    });
+    expect(plugin.settings.aiEndpoint).toBe("https://api.openai.com/v1/chat/completions");
+    expect(app.files.saveConfigObject).not.toHaveBeenCalled();
+  });
+
+  it("provides an AI palette shortcut to the registered settings page", async () => {
+    const { app, registerPalette } = makeAIApp();
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+
+    const registration = registerPalette.mock.calls
+      .map(([value]) => value)
+      .find(value => value.id === AICategoryID);
+    expect(registration).toBeDefined();
+    const state = makeState();
+    const palette = registration!.cfn({ id: AICategoryID, state });
+    const openSettings = palette.extras.val.find(item => item.title === "Open AI settings");
+    expect(openSettings).toBeDefined();
+    openSettings?.click?.();
+    expect(app.settingsUI.openPage).toHaveBeenCalledWith("ai");
+    expect(palette.extras.val.some(item => item.title === "Set AI model")).toBe(false);
   });
 });

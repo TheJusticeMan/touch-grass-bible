@@ -23,6 +23,8 @@ export type CommandItem = {
   key?: string;
   /** The primary label for the command. */
   title: string;
+  /** A custom class, optionally derived reactively, appended to the rendered row. */
+  className?: string | (() => string);
   /** A brief explanation of what the command does. */
   description: string;
   /** * Callback executed when the command is selected.
@@ -736,9 +738,13 @@ export class CommandPalette extends View<CommandPaletteState> {
       div(
         {
           class: () =>
-            `${this.selectedIndex.val === index ? "command-item selected" : "command-item"}${
-              isExtra ? " extras-item" : ""
-            }`,
+            [
+              this.selectedIndex.val === index ? "command-item selected" : "command-item",
+              isExtra ? "extras-item" : "",
+              typeof item.className === "function" ? item.className() : (item.className ?? ""),
+            ]
+              .filter(Boolean)
+              .join(" "),
           onclick: () => item.click?.() && this.close(),
           onmouseenter: () => this.selectIndex(index),
         },
@@ -1071,6 +1077,7 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
     return {
       title: item.name,
       description: item.description,
+      className: () => (this.state.topCategory.val === item.id ? "active-category" : ""),
       click: () => ((this.state.topCategory.val = item.id), false),
       extras: toggle({
         checked: !disabled,
