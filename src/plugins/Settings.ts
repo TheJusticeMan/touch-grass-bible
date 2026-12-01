@@ -1,25 +1,14 @@
 import info from "@build-info";
 import {
-  CommandCategory,
-  CommandItem,
-  CommandPaletteState,
-  pluginOptions,
-  stateMapping,
-  toggle,
+  SettingPagePaletteCategory,
+  SettingRootPageList,
+  SettingsCategoryID,
+  SettingsPageCategoryID,
 } from "@touchgrass/framework";
+import { MAX_BASE_FONT_SIZE, MIN_BASE_FONT_SIZE } from "src/ui/pinchZoom";
 import van from "vanjs-core";
 import { DEFAULT_SETTINGS } from "../config/TGAppSettings";
 import Plugin from "../core/Plugin";
-import { PluginOptionsCategoryID, SettingsCategoryID } from "./categoryIDs";
-
-type SettingsItem = {
-  id: string;
-  title: string;
-  description: string;
-  keywords?: string[];
-  click?: () => void | Promise<void>;
-  extras?: HTMLElement;
-};
 
 /**
  * Registers the app Settings category and built-in Plugin Options category.
@@ -34,224 +23,216 @@ type SettingsItem = {
  * has initialized the external-plugin runtime.
  *
  * @see SettingsCategory
- * @see pluginOptions
  */
 export default class SettingsPlugin extends Plugin {
+  /**
+   * Registers appearance, plugin, external-plugin, and extra settings pages.
+   */
   async onload(): Promise<void> {
-    this.registerPalette(SettingsCategoryID, ({ state }) => new SettingsCategory(state, this));
-    this.registerPalette(PluginOptionsCategoryID, ({ state }) => new pluginOptions(state, this.app.plugins));
-  }
-}
-
-/**
- * Builds searchable Settings actions for app preferences and data management.
- *
- * The category toggles debug logging, imports/exports and resets settings,
- * exposes keyboard/help and build information, and conditionally offers
- * external-plugin installation, management, and uninstall actions.
- *
- * @remarks
- * Installed plugin filenames are reactive UI state used to rebuild uninstall
- * entries. Item callbacks keep the palette open while asynchronous actions run;
- * destructive reset/uninstall flows use the palette confirmation prompt.
- *
- * @see SettingsPlugin
- * @see SettingsItem
- */
-class SettingsCategory extends CommandCategory<SettingsItem> {
-  allItems = van.state<SettingsItem[]>([]);
-  criteria: Array<(item: SettingsItem) => string> = [
-    item => item.title,
-    item => item.description,
-    item => item.keywords?.join(" ") ?? "",
-  ];
-
-  private readonly installedPlugins = van.state<string[]>([]);
-
-  constructor(
-    state: stateMapping<CommandPaletteState>,
-    public plugin: SettingsPlugin,
-  ) {
-    super(state, "Settings", "Configure Touch Grass Bible settings");
-    this.allItems = van.derive(() => {
-      void this.installedPlugins.val;
-      return this.buildItems();
+    const fontsize = van.state(DEFAULT_SETTINGS.style.fontSize);
+    van.derive(() => {
+      const value = fontsize.val;
+      DEFAULT_SETTINGS.style.fontSize = value;
+      this.app.setFontSize(value, true);
     });
-  }
-
-  renderItem(item: SettingsItem): CommandItem {
-    return {
-      title: item.title,
-      description: item.description,
-      click: item.click
-        ? () => {
-            void item.click?.();
-            return false;
-          }
-        : undefined,
-      extras: item.extras,
-    };
-  }
-
-  private buildItems(): SettingsItem[] {
-    const items: SettingsItem[] = [
-      {
-        id: "debug-console",
-        title: "Debug console",
-        description: "Toggle the in-app debug console for logging and debugging purposes",
-        keywords: ["logging", "console"],
-        extras: toggle({
-          checked: this.plugin.app.console.enabled,
-          onclick: (e: MouseEvent, state) => {
-            e.stopPropagation();
-            this.plugin.app.console.enabled = state.val;
-            this.plugin.app.settings.enableLogging = state.val;
-            this.plugin.app.settingsStore.save();
-          },
-        }),
-      },
-      {
-        id: "download-settings",
-        title: "Download settings",
-        description: "Download your current settings as a JSON file",
-        click: () => {
-          this.plugin.app.settingsStore.save();
-          this.plugin.app.files.downloadFile("TouchGrassBibleSettings.json", this.plugin.app.settings);
-        },
-      },
-      {
-        id: "upload-settings",
-        title: "Upload settings",
-        description: "Upload a JSON file to update your settings",
-        click: () => {
-          this.plugin.app.files.uploadFile(
-            ".json",
-            newSettings => {
-              this.plugin.app.settings = Object.assign({}, DEFAULT_SETTINGS, newSettings as object);
-              this.plugin.app.settingsStore.save();
-            },
-            error => this.plugin.app.console.error("Failed to parse settings file:", error),
-            message => this.plugin.app.console.warn(message),
-          );
-        },
-      },
-      {
-        id: "reset-settings",
-        title: "Reset settings",
-        description: "Reset settings to default values",
-        click: async () => {
-          const confirmed = await this.plugin.app.commandPalette.confirm(
-            "Are you sure you want to delete all your data including bookmarks?",
-          );
-          if (!confirmed) return;
-          this.plugin.app.settings = { ...DEFAULT_SETTINGS };
-          this.plugin.app.settingsStore.save();
-        },
-      },
-    ];
-
-    if (this.plugin.app.externalPlugins) {
-      items.push(
+    this.registerSettingPage({
+      label: "Appearance",
+      description: "Customize the appearance of the app",
+      items: [
         {
-          id: "install-plugin",
-          title: "Install plugin",
-          description: "Upload a trusted JavaScript plugin (.js); plugins have full app access.",
-          keywords: ["external", "js"],
+          kind: "setting",
+          label: "Font size",
+          type: "range",
+          value: fontsize,
+          min: MIN_BASE_FONT_SIZE,
+          max: MAX_BASE_FONT_SIZE,
+        },
+      ],
+    });
+
+    this.registerSettingPage({
+      label: "Plugins",
+      description: "Manage installed plugins",
+      items: van.derive(
+        () => (
+          void this.app.plugins.children.val,
+          Array.from(this.app.plugins.plugins.values()).map(({ manifest }) => {
+            const reactive = van.state(this.app.plugins.isEnabled(manifest.id));
+            van.derive(() => {
+              const value = reactive.val;
+              setTimeout(() => this.app.plugins.toggle(manifest.id, value));
+            });
+            return {
+              kind: "setting",
+              label: manifest.name,
+              description: manifest.description,
+              type: "boolean",
+              value: reactive,
+            };
+          })
+        ),
+      ),
+    });
+
+    if (this.app.externalPlugins) {
+      const installedPlugins = van.state<string[]>([]);
+
+      const refreshInstalledPlugins = async () => {
+        try {
+          installedPlugins.val = await this.app.externalPlugins!.getInstalledPlugins();
+        } catch (error) {
+          this.app.console.error("Failed to read installed plugins:", error);
+        }
+      };
+
+      void refreshInstalledPlugins();
+
+      this.registerSettingPage({
+        label: "External plugins",
+        description: "Install and manage external JavaScript plugins",
+        items: van.derive(() => [
+          {
+            kind: "action" as const,
+            label: "Install plugin",
+            description: "Upload a trusted JavaScript plugin (.js); plugins have full app access.",
+            click: () => {
+              this.app.files.uploadTextFile(
+                ".js",
+                jsCode => {
+                  const filename = `plugin-${Date.now()}.js`;
+                  void this.app
+                    .externalPlugins!.installPlugin(jsCode, filename)
+                    .then(async () => {
+                      const report = await this.app.externalPlugins!.loadAll();
+                      await refreshInstalledPlugins();
+                      const failure = report.failed.find(result => result.filename === filename);
+                      if (failure) {
+                        this.app.console.error(
+                          `Plugin file was saved but failed to load: ${filename}`,
+                          failure.error,
+                        );
+                        return;
+                      }
+                      this.app.console.log(`Plugin installed and loaded: ${filename}`);
+                    })
+                    .catch(error => this.app.console.error(`Failed to install plugin "${filename}":`, error));
+                },
+                error => this.app.console.error("Failed to upload plugin:", error),
+                message => this.app.console.warn(message),
+              );
+            },
+          },
+          ...installedPlugins.val.map(filename => ({
+            kind: "action" as const,
+            label: `Uninstall: ${filename}`,
+            description: "Remove this plugin",
+            click: async () => {
+              const confirmed = await this.app.commandPalette.confirm(`Uninstall plugin: ${filename}?`);
+              if (!confirmed) return;
+              try {
+                await this.app.externalPlugins!.uninstallPlugin(filename);
+                this.app.console.log(`Plugin uninstalled: ${filename}`);
+                await refreshInstalledPlugins();
+              } catch (error) {
+                this.app.console.error(`Failed to uninstall plugin "${filename}":`, error);
+              }
+            },
+          })),
+        ]),
+      });
+    }
+
+    const debugConsole = van.state(false);
+    van.derive(() => {
+      this.app.console.enabled = debugConsole.val;
+      this.app.settings.enableLogging = debugConsole.val;
+      this.app.settingsStore.save();
+    });
+
+    this.registerSettingPage({
+      label: "Extra",
+      description: "Manage extra app settings",
+      items: [
+        {
+          kind: "setting",
+          label: "Debug console",
+          description: "Toggle the in-app debug console",
+          type: "boolean",
+          value: debugConsole,
+        },
+        {
+          kind: "action",
+          label: "Download settings",
+          description: "Export the current app settings",
           click: () => {
-            this.plugin.app.files.uploadTextFile(
-              ".js",
-              jsCode => {
-                const filename = `plugin-${Date.now()}.js`;
-                void this.plugin.app
-                  .externalPlugins!.installPlugin(jsCode, filename)
-                  .then(async () => {
-                    const report = await this.plugin.app.externalPlugins!.loadAll();
-                    this.installedPlugins.val = await this.plugin.app.externalPlugins!.getInstalledPlugins();
-                    const failure = report.failed.find(result => result.filename === filename);
-                    if (failure) {
-                      this.plugin.app.console.error(
-                        `Plugin file was saved but failed to load: ${filename}`,
-                        failure.error,
-                      );
-                      return;
-                    }
-                    this.plugin.app.console.log(`Plugin installed and loaded: ${filename}`);
-                  })
-                  .catch(error =>
-                    this.plugin.app.console.error(`Failed to install plugin "${filename}":`, error),
-                  );
+            this.app.settingsStore.save();
+            this.app.files.downloadFile("TouchGrassBibleSettings.json", this.app.settings);
+            return false;
+          },
+        },
+        {
+          kind: "action",
+          label: "Upload settings",
+          description: "Import app settings from a file",
+          click: async () => {
+            this.app.files.uploadFile(
+              ".json",
+              newSettings => {
+                this.app.settings = Object.assign({}, DEFAULT_SETTINGS, newSettings as object);
+                this.app.settingsStore.save();
               },
-              error => this.plugin.app.console.error("Failed to upload plugin:", error),
-              message => this.plugin.app.console.warn(message),
+              error => this.app.console.error("Failed to parse settings file:", error),
+              message => this.app.console.warn(message),
             );
           },
         },
         {
-          id: "manage-plugins",
-          title: "Manage plugins",
-          description: "View and manage installed plugins",
-          keywords: ["external", "uninstall"],
+          kind: "action",
+          label: "Reset settings",
+          description: "Reset all app settings to default",
           click: async () => {
-            try {
-              const installedPlugins = await this.plugin.app.externalPlugins!.getInstalledPlugins();
-              if (installedPlugins.length === 0) {
-                this.plugin.app.console.log("No plugins installed");
-                this.installedPlugins.val = [];
-                return;
-              }
-
-              this.installedPlugins.val = installedPlugins;
-            } catch (error) {
-              this.plugin.app.console.error("Failed to read installed plugins:", error);
-            }
+            const confirmed = await this.app.commandPalette.confirm(
+              "Are you sure you want to delete all your data including bookmarks?",
+            );
+            if (!confirmed) return;
+            this.app.settings = { ...DEFAULT_SETTINGS };
+            this.app.settingsStore.save();
           },
         },
-      );
+        {
+          kind: "action",
+          label: "Keyboard Shortcuts",
+          description:
+            "Ctrl+Enter -> Open command palette\n" +
+            "Escape -> Close palette\n" +
+            "Arrow Up/Down -> Navigate palette items\n" +
+            "Enter -> Select item\n" +
+            "Backspace -> Go back in navigation\n" +
+            "Arrow Right -> Open navigation panel",
+          click: () => {},
+        },
+        {
+          kind: "action",
+          label: info.name,
+          description: `Version: ${info.version}\nAuthor: ${info.author}\nBuilt: ${new Date(
+            info.build,
+          ).toString()}\nLicense: ${info.license}\n\n${info.description}`,
+          click: () => {},
+        },
+      ],
+    });
 
-      items.push(
-        ...this.installedPlugins.val.map(filename => ({
-          id: `uninstall-${filename}`,
-          title: `Uninstall: ${filename}`,
-          description: "Remove this plugin",
-          keywords: [filename, "plugin", "external"],
-          click: async () => {
-            const confirmed = await this.plugin.app.commandPalette.confirm(`Uninstall plugin: ${filename}?`);
-            if (!confirmed) return;
-            try {
-              await this.plugin.app.externalPlugins!.uninstallPlugin(filename);
-              this.plugin.app.console.log(`Plugin uninstalled: ${filename}`);
-              this.installedPlugins.val = this.installedPlugins.val.filter(item => item !== filename);
-            } catch (error) {
-              this.plugin.app.console.error(`Failed to uninstall plugin "${filename}":`, error);
-            }
-          },
-        })),
-      );
-    }
+    const currentSettingPage = this.app.commandPalette.useState(this.app.rootSettingPages.val[0]);
 
-    items.push(
-      {
-        id: "keyboard-shortcuts",
-        title: "Keyboard shortcuts",
-        description:
-          "Ctrl+Enter -> Open command palette\n" +
-          "Escape -> Close palette\n" +
-          "Arrow Up/Down -> Navigate palette items\n" +
-          "Enter -> Select item\n" +
-          "Backspace -> Go back in navigation\n" +
-          "Arrow Right -> Open navigation panel",
-        keywords: ["shortcuts", "keyboard", "help"],
-      },
-      {
-        id: "app-info",
-        title: info.name,
-        description: `Version: ${info.version}\nAuthor: ${info.author}\nBuilt: ${new Date(
-          info.build,
-        ).toString()}\nLicense: ${info.license}\n\n${info.description}`,
-        keywords: ["version", "about", "license"],
-      },
+    this.registerPalette(
+      SettingsCategoryID,
+      ({ state }) =>
+        new SettingRootPageList(state, this.app.rootSettingPages, item => (currentSettingPage.val = item)),
     );
-
-    return items;
+    this.registerPalette(
+      SettingsPageCategoryID,
+      ({ state }) => new SettingPagePaletteCategory(state, currentSettingPage),
+      true, // hidden by default
+    );
   }
 }

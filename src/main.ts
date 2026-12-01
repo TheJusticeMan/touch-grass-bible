@@ -1,3 +1,4 @@
+/** Application process start time used for startup diagnostics. */
 export const processstart = new Date().getTime();
 import info from "@build-info";
 import { createPlatformBridge } from "@platform";
@@ -20,7 +21,6 @@ import "./main.css";
 import { VerseRef, type translation } from "./models/VerseRef";
 import {
   AIPlugin,
-  AppearancePlugin,
   BibleMapPlugin,
   BibleSearchPlugin,
   GesturePlugin,
@@ -264,15 +264,6 @@ export default class TouchGrassBibleApp extends App {
           id: "gesture-commands",
           name: "Gesture Commands",
           description: "Trigger commands by drawing gestures on the floating action button.",
-          version: "1.0.0",
-        },
-      },
-      {
-        pluginClass: AppearancePlugin,
-        manifest: {
-          id: "appearance",
-          name: "Appearance",
-          description: "Customize the appearance of Touch Grass Bible",
           version: "1.0.0",
         },
       },

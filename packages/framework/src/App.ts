@@ -1,7 +1,9 @@
 import "./App.css";
 import { CommandPalette } from "./CommandPalette.ts";
+import { State, van } from "./index.ts";
 import { BrowserConsole } from "./MyBrowserConsole";
 import type { PlatformBridge } from "./PlatformBridge.ts";
+import { RootSettingPage } from "./SettingPage.ts";
 import "./toTitleCase.ts";
 import { Workspace } from "./Workspace";
 import { PanelContainerSerialized } from "./Workspace/Types.ts";
@@ -52,6 +54,9 @@ abstract class App {
   /** Shared command palette instance used across the app shell. */
   commandPalette: CommandPalette;
 
+  /** Root setting pages for the application. */
+  rootSettingPages: State<RootSettingPage[]> = van.state([]);
+
   files: Files;
 
   /**
@@ -89,6 +94,9 @@ abstract class App {
     // Handle browser history navigation
   }
 
+  /**
+   * Initializes command-palette settings and loads the application.
+   */
   async init() {
     await this.commandPalette.initializeSettings();
     await this.load();

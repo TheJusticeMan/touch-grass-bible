@@ -13,11 +13,12 @@ import Plugin from "../../core/Plugin";
 import { VerseRef } from "../../models/VerseRef";
 import KnowledgeBasePlugin from "../KnowledgeBase";
 import TSK from "../TSK";
-import { AICategoryID, AIEmbeddingSearchCategoryID, SettingsCategoryID } from "../categoryIDs";
+import { AICategoryID, AIEmbeddingSearchCategoryID } from "../categoryIDs";
 import { RequestHandler } from "./AIChat";
 import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
 import { AIChatView, AIChatViewID } from "./AIChatView";
+import { SettingsCategoryID } from "@touchgrass/framework";
 
 const { div, button, textarea, h3, ul, li, p, input, label } = van.tags;
 
@@ -148,6 +149,9 @@ export default class AIPlugin extends Plugin {
   });
   private embeddingSearchDB: AIEmbeddingSearchDB = new AIEmbeddingSearchDB();
 
+  /**
+   * Loads saved AI settings and registers this plugin's palettes and views.
+   */
   async onload() {
     const saved = await this.loadSettings(defaultAISettings);
     this.settings = {

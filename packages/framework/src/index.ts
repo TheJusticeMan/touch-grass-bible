@@ -16,6 +16,9 @@ export * from "./deepMerge";
 export * from "./escapeRegExp";
 export * from "./highlighter";
 export * from "./Icons";
+export * from "./SettingPage";
 export * from "vanjs-core";
 import van from "vanjs-core";
+
+/** Shared VanJS instance re-exported for framework consumers. */
 export { van };

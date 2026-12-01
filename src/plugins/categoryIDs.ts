@@ -1,18 +1,15 @@
+/**
+ * Stable command-palette category identifiers for built-in app plugins.
+ */
 export const AICategoryID = "ai";
 export const AIEmbeddingSearchCategoryID = "ai-embedding-search";
 export const BibleSearchCategoryID = "bible-search";
-export const BookmarkCategoryID = "bookmarks";
 export const GoToVerseCategoryID = "go-to-verse";
-export const myNotesCategoryID = "my-notes";
 export const NavesTopicListCategoryID = "naves-topical-bible";
-export const SettingsCategoryID = "settings";
-export const PluginOptionsCategoryID = "plugin-options";
 export const TopicListCategoryID = "topics";
-export const TheologicalMappingCategoryID = "theological-mapping";
 export const TranslationsCategoryID = "translations";
 export const TSKCrossRefCategoryID = "tsk-cross-ref";
 export const KnowledgeBaseCategoryID = "knowledge-base";
 export const KnowledgeBaseVerseListCategoryID = "knowledge-base-verse-list";
-export const VerseListCategoryID = "verse-list";
 export const GestureAddCommandsCategoryID = "gesture-add-commands";
 export const ReadingPlansCategoryID = "reading-plans";

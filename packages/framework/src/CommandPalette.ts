@@ -220,8 +220,11 @@ export class CommandPalette extends View<CommandPaletteState> {
   selectedIndex = van.state(0);
   private selectedItemKey = van.state<string | null>(null);
   private flatItems!: State<IndexedPaletteItem[]>;
+
+  private topMenu = van.state("navigator");
+
   /** Categories that should appear in the small overview rail. */
-  overviewPalettes = van.derive(() => (Platform.isWideScreen.val ? ["navigator"] : []));
+  overviewPalettes = van.derive(() => (Platform.isWideScreen.val ? [this.topMenu.val] : []));
   /** Palette groups rendered in the overview rail. */
   overviewItems: State<PaletteWithItems[]>;
   /** Palette groups rendered in the main category area. */
@@ -262,6 +265,8 @@ export class CommandPalette extends View<CommandPaletteState> {
     );
 
     const topCategory = van.derive(() => this.findPaletteById(this.state.topCategory.val));
+
+    van.derive(() => (this.topMenu.val = topCategory.val?.category?.parentCategoryId ?? "navigator"));
 
     this.regularItems = van.derive(() =>
       this.buildPaletteGroups(
@@ -415,7 +420,7 @@ export class CommandPalette extends View<CommandPaletteState> {
 
   /** Convenience helper that opens the palette on the navigator category. */
   menu() {
-    this.open({ topCategory: "navigator" });
+    this.open({ topCategory: this.topMenu.val });
     return this;
   }
 
@@ -770,7 +775,7 @@ export class CommandPalette extends View<CommandPaletteState> {
           ondragx: ({ deltaX }) => deltaX > 0 && this.menu(),
           stylesetter: ({ deltaX, isX }) =>
             isX
-              ? `transform: scale(${1 - Math.min(Math.max(deltaX.val, 0) / 1000, this.state.topCategory.val === "navigator" ? 0 : 0.1)});`
+              ? `transform: scale(${1 - Math.min(Math.max(deltaX.val, 0) / 1000, this.state.topCategory.val === this.topMenu.val ? 0 : 0.1)});`
               : "",
         }),
       },
@@ -900,6 +905,8 @@ export abstract class CommandCategory<T> {
   asyncStatus = van.state<CommandCategoryStatus>({ state: "idle", message: "" });
   /** Optional sibling categories rendered alongside the current category. */
   readonly siblings?: string[];
+  /** parent category ID for hierarchical navigation, if applicable. */
+  parentCategoryId?: string;
 
   private asyncRequestId = 0;
   private activeAsyncController?: AbortController;

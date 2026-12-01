@@ -6,6 +6,12 @@ import "./UIComponents.css";
 
 const { div, input } = van.tags;
 
+/**
+ * Creates a checkbox-style switch control that supports a plain or reactive value.
+ *
+ * @param options - Initial checked state and change callback.
+ * @returns The switch input element.
+ */
 export function toggle(options: {
   checked: boolean | State<boolean>;
   onclick: (e: MouseEvent, state: State<boolean>) => void;
@@ -24,9 +30,17 @@ export function toggle(options: {
   });
 }
 
+/**
+ * Creates a range slider control backed by a plain or reactive value.
+ *
+ * @param options - Value, bounds, and change callback.
+ * @returns The range input element.
+ */
 export function slider(options: {
   value: number | State<number>;
   onchange: (value: number) => void;
+  min?: number;
+  max?: number;
 }): HTMLElement {
   const state = options.value instanceof Object ? options.value : van.state(options.value);
 
@@ -36,6 +50,8 @@ export function slider(options: {
     type: "range",
     value: state,
     role: "slider",
+    min: options.min ?? 0,
+    max: options.max ?? 100,
     onchange: e => {
       const value = parseFloat((e.target as HTMLInputElement).value);
       state.val = value;

@@ -1,8 +1,9 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import { VerseRef } from "src/models/VerseRef";
-import { AICategoryID, SettingsCategoryID } from "src/plugins/categoryIDs";
+import { AICategoryID } from "src/plugins/categoryIDs";
 import type AIPlugin from "./AI";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
+import { SettingsCategoryID } from "@touchgrass/framework";
 
 type EmbeddingSearchCommand = { type: "query"; query: string } | { type: "hit"; hit: EmbeddingSearchHit };
 
@@ -91,7 +92,11 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     });
   }
 
-  // Semantic hits are already similarity-ranked; substring-filtering them by the prompt hides valid matches.
+  /**
+   * Gets similarity-ranked search results without applying the base substring filter.
+   *
+   * @returns The visible slice of the currently ranked embedding hits.
+   */
   getItems(): EmbeddingSearchCommand[] {
     const remaining = Math.max(0, this.state.maxItems.val - this.previousItemCount);
     return this.allItems.val.slice(0, remaining);

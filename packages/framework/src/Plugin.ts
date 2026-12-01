@@ -1,14 +1,10 @@
-import van from "vanjs-core";
+import van, { State } from "vanjs-core";
 import { App } from "./App";
-import { CommandCategory, CommandPaletteState, Command, CommandItem } from "./CommandPalette";
+import { Command, CommandPaletteState } from "./CommandPalette";
 
 import { BrowserConsole } from "./MyBrowserConsole";
-import { toggle } from "./UIComponents";
+import { RootSettingPage } from "./SettingPage";
 import { stateMapping, View } from "./Workspace";
-
-type StateTargetLike<T> = {
-  onChange(listener: (value: T, previous: T) => void): () => void;
-};
 
 /**
  * Base lifecycle unit for plugin-like objects.
@@ -40,10 +36,10 @@ type StateTargetLike<T> = {
  */
 export abstract class Component {
   /** Indicates whether this component has completed a successful load cycle. */
-  private loaded = false;
+  readonly loaded = van.state(false);
 
   /** Child components that inherit this component's lifecycle. */
-  private children: Component[] = [];
+  readonly children: State<Component[]> = van.state([]);
 
   /**
    * Teardown callbacks executed during `unload()`.
@@ -58,15 +54,15 @@ export abstract class Component {
    * @returns The current instance for fluent chaining.
    */
   async load() {
-    if (this.loaded) return this; // Prevent double load
+    if (this.loaded.val) return this; // Prevent double load
 
     try {
       await this.onload();
-      this.loaded = true;
-      await Promise.all(this.children.map(child => child.load()));
+      this.loaded.val = true;
+      await Promise.all(this.children.val.map(child => child.load()));
       return this;
     } catch (error) {
-      if (this.loaded) {
+      if (this.loaded.val) {
         try {
           await this.unload();
         } catch {
@@ -79,9 +75,9 @@ export abstract class Component {
           // Continue running registered cleanup callbacks.
         }
         this.runUnloaders();
-        await Promise.allSettled(this.children.map(child => child.unload()));
+        await Promise.allSettled(this.children.val.map(child => child.unload()));
       }
-      this.loaded = false;
+      this.loaded.val = false;
       throw error;
     }
   }
@@ -92,7 +88,7 @@ export abstract class Component {
    * @returns The current instance for fluent chaining.
    */
   async unload() {
-    if (!this.loaded) return this; // Prevent double unload
+    if (!this.loaded.val) return this; // Prevent double unload
 
     const errors: unknown[] = [];
     try {
@@ -102,12 +98,12 @@ export abstract class Component {
     }
     errors.push(...this.runUnloaders());
 
-    const childResults = await Promise.allSettled(this.children.map(child => child.unload()));
+    const childResults = await Promise.allSettled(this.children.val.map(child => child.unload()));
     for (const result of childResults) {
       if (result.status === "rejected") errors.push(result.reason);
     }
 
-    this.loaded = false;
+    this.loaded.val = false;
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) throw new AggregateError(errors, "Component cleanup failed.");
     return this;
@@ -135,8 +131,8 @@ export abstract class Component {
    * @returns The current instance for fluent chaining.
    */
   async addChild(child: Component) {
-    this.children.push(child);
-    if (this.loaded) await child.load();
+    this.children.val = [...this.children.val, child];
+    if (this.loaded.val) await child.load();
     return this;
   }
 
@@ -149,15 +145,14 @@ export abstract class Component {
    * @returns The current instance for fluent chaining.
    */
   async removeChild(child: Component) {
-    const index = this.children.indexOf(child);
-    if (index === -1) return this;
-    this.children.splice(index, 1);
-    if (this.loaded) await child.unload();
+    if (!this.children.val.some(c => c === child)) return this;
+    this.children.val = this.children.val.filter(c => c !== child);
+    if (this.loaded.val) await child.unload();
     return this;
   }
 
   hasChild(child: Component): boolean {
-    return this.children.includes(child);
+    return this.children.val.includes(child);
   }
 
   /**
@@ -232,10 +227,6 @@ export class ePlugin<AppType extends App = App> extends Component {
     this.console = new BrowserConsole(true, `[${manifest.name}]`);
   }
 
-  registerStateChange<T>(target: StateTargetLike<T>, listener: (value: T, previous: T) => void): this {
-    return this.registerUnload(target.onChange(listener));
-  }
-
   /**
    * Registers a command palette loader for a category id.
    *
@@ -264,6 +255,23 @@ export class ePlugin<AppType extends App = App> extends Component {
   ): this {
     this.app.commandPalette.registerPalette<T>({ id, cfn, hidden });
     this.registerUnload(() => this.app.commandPalette.unregisterPalette(id));
+    return this;
+  }
+
+  /**
+   * Registers a top-level settings page and removes it during unload.
+   *
+   * @param settingPageConfig - Page label, description, and rendered entries.
+   * @returns The current plugin instance for method chaining.
+   */
+  registerSettingPage(settingPageConfig: RootSettingPage): this {
+    this.app.rootSettingPages.val = [...this.app.rootSettingPages.val, settingPageConfig];
+    this.registerUnload(
+      () =>
+        (this.app.rootSettingPages.val = this.app.rootSettingPages.val.filter(
+          page => page !== settingPageConfig,
+        )),
+    );
     return this;
   }
 
@@ -529,62 +537,3 @@ export class eInternalPlugins<AppType extends App = App> extends Component {
  * @see Plugin
  */
 export class InternalPlugins<AppType extends App = App> extends eInternalPlugins<AppType> {}
-
-/**
- * Palette category for inspecting and toggling a plugin manager's plugins.
- *
- * The category derives its rows from the manager's registered instances and
- * renders each plugin with an enable/disable toggle. It is a UI adapter over the
- * lifecycle manager; it does not own plugin construction or persistence itself.
- *
- * @typeParam AppType - Concrete app host type used by the managed plugins.
- * @remarks
- * Construct this category with the command-palette state and the owning
- * `eInternalPlugins` manager. The manager remains the source of truth for active
- * lifecycle membership.
- *
- * @see eInternalPlugins
- * @see CommandCategory
- */
-export class pluginOptions<AppType extends App = App> extends CommandCategory<ePlugin<AppType>> {
-  allItems = van.state<ePlugin<AppType>[]>([]);
-  criteria: Array<(item: ePlugin<AppType>) => string> = [
-    plugin => plugin.manifest.name,
-    plugin => plugin.manifest.description,
-  ];
-  enabled: Map<string, boolean> = new Map();
-  constructor(
-    state: stateMapping<CommandPaletteState>,
-    public pluginManager: eInternalPlugins<AppType>,
-  ) {
-    super(state, "Plugin Options", "Enable, disable, and configure plugins");
-  }
-
-  getItems(): ePlugin<AppType>[] {
-    this.allItems.val = Array.from(this.pluginManager.plugins.values());
-    this.pluginManager.plugins.forEach((plugin, id) => {
-      void plugin;
-      this.enabled.set(id, this.pluginManager.isEnabled(id));
-    });
-    return super.getItems();
-  }
-
-  renderItem(command: ePlugin<AppType>): CommandItem {
-    const isEnabled =
-      this.enabled.get(command.manifest.id) ?? this.pluginManager.isEnabled(command.manifest.id);
-
-    return {
-      title: command.manifest.name,
-      description: command.manifest.description,
-      click: () => false,
-      extras: toggle({
-        checked: isEnabled,
-        onclick: (e: MouseEvent, state) => {
-          e.stopPropagation();
-          this.enabled.set(command.manifest.id, state.val);
-          this.pluginManager.toggle(command.manifest.id, state.val);
-        },
-      }),
-    };
-  }
-}

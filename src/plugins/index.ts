@@ -1,3 +1,6 @@
+/**
+ * Built-in plugin exports used to compose the app plugin registry.
+ */
 export { default as AIPlugin } from "./AI";
 export { default as BibleMapPlugin } from "./BibleMap/BibleMapPlugin";
 export { default as GesturePlugin } from "./GestureCommands";
@@ -9,6 +12,5 @@ export { default as SharePlugin } from "./Share";
 export { default as TopicalBiblePlugin } from "./TopicalBible";
 export { default as TranslationsPlugin } from "./Translations";
 export { default as TSKPlugin } from "./TSK";
-export { default as AppearancePlugin } from "./Appearance";
 export { default as ReadingPlansPlugin } from "./ReadingPlans";
 export { default as KnowledgeBasePlugin } from "./KnowledgeBase";
