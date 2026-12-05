@@ -6,7 +6,7 @@ import BibleSearchPlugin from "./Search";
 import TSK from "./TSK";
 import TranslationsPlugin from "./Translations";
 import NavesTopicalBiblePlugin from "./NavesTopicalBible/NavesTopicalBible";
-import type { StudyPassageResult } from "../core/studyTools.mjs";
+import type { StudyPassageResult } from "./SearchTools";
 import type { PluginMetadata } from "../core/Plugin";
 
 const manifest: PluginMetadata = {
@@ -68,6 +68,11 @@ function makeApp(): TouchGrassBibleApp {
     translationManager: {
       availableTranslations: ["KJV", "WEB"],
       ensureLoaded: vi.fn(async (code: string) => translations[code as keyof typeof translations]),
+      getTranslationMetadata: vi.fn((code: string) => ({
+        shortname: code,
+        name: `${code} Bible`,
+        lang: "en",
+      })),
     },
     commandPalette: {
       registerPalette: vi.fn(),
@@ -91,6 +96,35 @@ async function runTool<TResult>(
 }
 
 describe("study tools registered by their feature plugins", () => {
+  it("provides verse, chapter, and full-text lookup from the Search plugin", async () => {
+    const app = makeApp();
+    const plugin = new BibleSearchPlugin(app, manifest);
+    await plugin.load();
+    try {
+      const verse = await runTool<{ reference: string; translation: string; text: string }>(
+        app,
+        "bible_get_verse",
+        { book: "John", chapter: 3, verse: 16 },
+      );
+      expect(verse).toEqual({ reference: "JOHN 3:16", translation: "KJV", text: "KJV text" });
+
+      const chapter = await runTool<{ verses: { verse: number; text: string }[] }>(app, "bible_get_chapter", {
+        book: "John",
+        chapter: 3,
+      });
+      expect(chapter.verses).toContainEqual({ verse: 16, text: "KJV text" });
+
+      const search = await runTool<{ matches: { book: string; chapter: number; verse: number }[] }>(
+        app,
+        "bible_search",
+        { query: "KJV text", limit: 1 },
+      );
+      expect(search.matches[0]).toMatchObject({ book: "JOHN", chapter: 3, verse: 16 });
+    } finally {
+      await plugin.unload();
+    }
+  });
+
   it("gets an exact passage with separate context from the Search plugin", async () => {
     const app = makeApp();
     const plugin = new BibleSearchPlugin(app, manifest);
@@ -122,6 +156,9 @@ describe("study tools registered by their feature plugins", () => {
     const plugin = new TranslationsPlugin(app, manifest);
     await plugin.load();
     try {
+      const available = await runTool<{ code: string; name: string }[]>(app, "bible_list_translations", {});
+      expect(available.map(entry => entry.code)).toEqual(["KJV", "WEB"]);
+
       const result = await runTool<{ translations: StudyPassageResult[] }>(
         app,
         "bible_compare_translations",

@@ -4,6 +4,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildElectronMcpToolsModule } from "../../scripts/electron/shared.mjs";
 import { createMcpServerController } from "./mcp-server.js";
 
 const activeControllers = [];
@@ -36,10 +37,13 @@ async function startTestServer() {
       ],
     }),
   );
+  const mcpToolsPath = path.join(userDataDirectory, "mcpTools.mjs");
+  buildElectronMcpToolsModule(mcpToolsPath);
   const controller = createMcpServerController({
     assetsDirectory,
     userDataDirectory,
     port: 0,
+    mcpToolsPath,
   });
   activeControllers.push(controller);
   return { controller, connection: await controller.start() };
@@ -67,6 +71,13 @@ describe("Electron MCP server", () => {
         "bible_get_topic",
         "bible_search",
       ]);
+
+      const translationListResult = await client.callTool({
+        name: "bible_list_translations",
+        arguments: {},
+      });
+      const translationList = JSON.parse(translationListResult.content[0].text);
+      expect(translationList.some(translation => translation.code === "KJV")).toBe(true);
 
       const verseResult = await client.callTool({
         name: "bible_get_verse",

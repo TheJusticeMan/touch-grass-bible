@@ -1,26 +1,15 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import Plugin from "../core/Plugin";
-import {
-  getPassageFromBible,
-  resolveAvailableTranslation,
-  type StudyPassageInput,
-  type StudyPassageResult,
-} from "../core/studyTools.mjs";
+import { createBibleCompareTranslationsTool, createBibleListTranslationsTool } from "./TranslationTools";
+import { createAppTranslationToolsContext } from "./toolContexts";
 import { translation } from "../models/VerseRef";
 import { TranslationsCategoryID } from "./categoryIDs";
-
-type CompareTranslationsArgs = StudyPassageInput & { translations: string[] };
-
-type CompareTranslationsResult = {
-  reference: string;
-  translations: StudyPassageResult[];
-};
 
 /**
  * Registers translation selection and passage-comparison capabilities.
  *
- * The plugin exposes a palette category for available translations and the
- * `bible_compare_translations` tool. Switching first loads the requested data,
+ * The plugin exposes a palette category and a tool for listing available
+ * translations, plus the `bible_compare_translations` tool. Switching first loads the requested data,
  * updates app translation state, then schedules persistence of app settings.
  *
  * @remarks
@@ -33,54 +22,12 @@ type CompareTranslationsResult = {
 export default class TranslationsPlugin extends Plugin {
   async onload(): Promise<void> {
     this.registerPalette(TranslationsCategoryID, ({ state }) => new translationCategory(state, this));
-    this.addAPIcommand<CompareTranslationsArgs, CompareTranslationsResult>({
-      definition: {
-        function: {
-          name: "bible_compare_translations",
-          description: "Compare the same passage in separate translations without blending their wording.",
-          parameters: {
-            type: "object",
-            properties: {
-              book: { type: "string" },
-              chapter: { type: "integer" },
-              startVerse: { type: "integer" },
-              endVerse: { type: "integer" },
-              contextVerses: { type: "integer" },
-              translations: {
-                type: "array",
-                items: { type: "string" },
-                description: "Choose 2-5 available translation shortnames.",
-              },
-            },
-            required: ["book", "chapter", "startVerse", "translations"],
-            additionalProperties: false,
-          },
-        },
-      },
-      execute: async args => {
-        if (args.translations.length < 2 || args.translations.length > 5) {
-          throw new Error("Choose between 2 and 5 translations.");
-        }
-        const codes = args.translations.map(code =>
-          resolveAvailableTranslation(
-            code,
-            this.app.translationState.val,
-            this.app.translationManager.availableTranslations,
-          ),
-        );
-        if (new Set(codes).size !== codes.length) {
-          throw new Error("Choose each translation only once.");
-        }
-        const translations = await Promise.all(
-          codes.map(async code => {
-            const bible = await this.app.translationManager.ensureLoaded(code);
-            if (!bible) throw new Error(`Translation data is unavailable: ${code}`);
-            return getPassageFromBible(bible, args, code);
-          }),
-        );
-        return { reference: translations[0].reference, translations };
-      },
-    });
+    const translationContext = createAppTranslationToolsContext(
+      this.app.translationManager,
+      () => this.app.translationState.val,
+    );
+    this.addAPIcommand(createBibleListTranslationsTool(translationContext));
+    this.addAPIcommand(createBibleCompareTranslationsTool(translationContext));
   }
 
   async switchTranslation(newTranslation: translation): Promise<void> {

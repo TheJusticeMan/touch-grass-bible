@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { bibleData } from "../models/VerseRef";
-import { getPassageFromBible, resolveAvailableTranslation } from "./studyTools.mjs";
+import { getPassageFromBible } from "./SearchTools";
+import { resolveAvailableTranslation } from "./toolUtils";
 
 const sampleBible = {
   JOHN: [null, [null, "one", "two", "three", "four", "five"]],
 } as unknown as bibleData;
 
-describe("study tool data helpers", () => {
+describe("Bible search tool helpers", () => {
   it("returns the exact requested passage and keeps surrounding context separate", () => {
     const result = getPassageFromBible(
       sampleBible,

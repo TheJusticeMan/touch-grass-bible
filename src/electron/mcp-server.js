@@ -5,10 +5,10 @@ const http = require("node:http");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-const localStudyToolsPath = path.join(__dirname, "core", "studyTools.mjs");
-const sharedStudyToolsPath = fsSync.existsSync(localStudyToolsPath)
-  ? localStudyToolsPath
-  : path.join(__dirname, "..", "core", "studyTools.mjs");
+const localMcpToolsPath = path.join(__dirname, "plugins", "mcpTools.mjs");
+const sharedMcpToolsPath = fsSync.existsSync(localMcpToolsPath)
+  ? localMcpToolsPath
+  : path.join(__dirname, "..", "..", "dist", "plugins", "mcpTools.mjs");
 
 const DEFAULT_PORT = 39271;
 const HOST = "127.0.0.1";
@@ -55,32 +55,6 @@ async function readRequestBody(request) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-function buildNaveNodes(topics) {
-  const nodes = [];
-  const visit = (topic, parentPath = [], parentId = null) => {
-    const topicPath = [...parentPath, topic.title];
-    const id = topicPath.join(" > ");
-    const node = {
-      id,
-      title: topic.title,
-      fullTitle: id,
-      path: topicPath,
-      depth: parentPath.length,
-      parentId,
-      childIds: [],
-      verses: Array.isArray(topic.verses) ? [...topic.verses] : [],
-      relatedTopics: Array.isArray(topic.relatedTopics) ? [...topic.relatedTopics] : [],
-    };
-    nodes.push(node);
-    node.childIds = (Array.isArray(topic.subtopics) ? topic.subtopics : []).map(
-      child => visit(child, topicPath, id).id,
-    );
-    return node;
-  };
-  (Array.isArray(topics) ? topics : []).forEach(topic => visit(topic));
-  return nodes;
-}
-
 async function loadOrCreateToken(tokenPath) {
   await fs.mkdir(path.dirname(tokenPath), { recursive: true });
   try {
@@ -98,25 +72,95 @@ async function loadOrCreateToken(tokenPath) {
   } catch (error) {
     if (error?.code !== "EEXIST") throw error;
     const existing = (await fs.readFile(tokenPath, "utf8")).trim();
-    if (!/^[a-f0-9]{64}$/i.test(existing)) throw new Error(`Invalid MCP token file: ${tokenPath}`);
+    if (!/^[a-f0-9]{64}$/i.test(existing)) {
+      throw new Error(`Invalid MCP token file: ${tokenPath}`, { cause: error });
+    }
     return existing;
   }
 }
 
-async function createToolRuntime(assetsDirectory, userDataDirectory, sessions) {
-  const [{ McpServer }, { StreamableHTTPServerTransport }, { z }, studyTools] = await Promise.all([
+function toZodSchema(schema, z) {
+  let result;
+  switch (schema?.type) {
+    case "string":
+      result = z.string();
+      if (schema.trim) result = result.trim();
+      if (schema.minLength !== undefined) result = result.min(schema.minLength);
+      if (schema.maxLength !== undefined) result = result.max(schema.maxLength);
+      if (schema.pattern) result = result.regex(new RegExp(schema.pattern));
+      break;
+    case "integer":
+      result = z.number().int();
+      if (schema.minimum !== undefined) result = result.min(schema.minimum);
+      if (schema.maximum !== undefined) result = result.max(schema.maximum);
+      break;
+    case "number":
+      result = z.number();
+      if (schema.minimum !== undefined) result = result.min(schema.minimum);
+      if (schema.maximum !== undefined) result = result.max(schema.maximum);
+      break;
+    case "boolean":
+      result = z.boolean();
+      break;
+    case "array":
+      result = z.array(schema.items ? toZodSchema(schema.items, z) : z.unknown());
+      if (schema.minItems !== undefined) result = result.min(schema.minItems);
+      if (schema.maxItems !== undefined) result = result.max(schema.maxItems);
+      break;
+    case "object":
+      result = z.object(toZodShape(schema, z));
+      break;
+    case "null":
+      result = z.null();
+      break;
+    default:
+      result = z.unknown();
+  }
+
+  if (schema?.enum) result = z.enum(schema.enum);
+  if (schema?.nullable) result = result.nullable();
+  if (schema?.description) result = result.describe(schema.description);
+  return result;
+}
+
+function toZodShape(schema, z) {
+  const properties = schema?.properties ?? {};
+  const required = new Set(schema?.required ?? []);
+  return Object.fromEntries(
+    Object.entries(properties).map(([name, propertySchema]) => {
+      const parsed = toZodSchema(propertySchema, z);
+      return [name, required.has(name) ? parsed : parsed.optional()];
+    }),
+  );
+}
+
+function registerTools(server, tools, z) {
+  const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+  for (const tool of tools) {
+    const definition = tool.definition.function;
+    server.registerTool(
+      definition.name,
+      {
+        description: definition.description,
+        inputSchema: toZodShape(definition.parameters, z),
+        annotations: readOnly,
+      },
+      args =>
+        Promise.resolve()
+          .then(() => tool.execute(args))
+          .then(textResult)
+          .catch(errorResult),
+    );
+  }
+}
+
+async function createToolRuntime(assetsDirectory, userDataDirectory, sessions, mcpToolsPath) {
+  const [{ McpServer }, { StreamableHTTPServerTransport }, { z }, { createMcpToolSet }] = await Promise.all([
     import("@modelcontextprotocol/sdk/server/mcp.js"),
     import("@modelcontextprotocol/sdk/server/streamableHttp.js"),
     import("zod"),
-    import(pathToFileURL(sharedStudyToolsPath).href),
+    import(pathToFileURL(mcpToolsPath).href),
   ]);
-  const {
-    getNaveTopic,
-    getPassageFromBible,
-    rankCrossReferences,
-    resolveAvailableTranslation,
-    searchNaveTopics,
-  } = studyTools;
   const token = await loadOrCreateToken(path.join(userDataDirectory, "mcp-server-token"));
   const metadataPath = path.join(assetsDirectory, "translations", "metadata.json");
   const metadata = JSON.parse(await fs.readFile(metadataPath, "utf8"));
@@ -124,7 +168,6 @@ async function createToolRuntime(assetsDirectory, userDataDirectory, sessions) {
     fs.readFile(path.join(assetsDirectory, "crossrefs.json"), "utf8").then(JSON.parse),
     fs.readFile(path.join(assetsDirectory, "parsed-nave.json"), "utf8").then(JSON.parse),
   ]);
-  const naveNodes = buildNaveNodes(naveTopics);
   const translationCache = new Map();
 
   async function loadTranslation(code = "KJV") {
@@ -142,265 +185,28 @@ async function createToolRuntime(assetsDirectory, userDataDirectory, sessions) {
     return { code: filename, info, bible: translationCache.get(filename) };
   }
 
-  function findBook(bible, requestedBook) {
-    const normalized = String(requestedBook).trim().toLowerCase();
-    const book = Object.keys(bible).find(candidate => candidate.toLowerCase() === normalized);
-    if (!book) throw new Error(`Book not found: ${requestedBook}`);
-    return book;
-  }
-
-  function registerTools(server) {
-    const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-    const runTool = async operation => {
-      try {
-        return textResult(await operation());
-      } catch (error) {
-        return errorResult(error);
-      }
-    };
-
-    server.registerTool(
-      "bible_list_translations",
-      {
-        description: "List Bible translations bundled with this local Touch Grass Bible installation.",
-        inputSchema: {},
-        annotations: readOnly,
-      },
-      () =>
-        runTool(async () =>
-          Object.entries(metadata).map(([code, info]) => ({
-            code,
-            shortname: info?.shortname ?? code,
-            name: info?.name ?? code,
-            lang: info?.lang ?? null,
-            copyright: info?.copyright_statement ?? null,
-          })),
-        ),
-    );
-
-    server.registerTool(
-      "bible_get_verse",
-      {
-        description: "Get one verse from a bundled translation. Book names are case-insensitive.",
-        inputSchema: {
-          book: z.string().min(1).max(80),
-          chapter: z.number().int().positive(),
-          verse: z.number().int().positive(),
-          translation: z.string().min(1).max(40).optional(),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => {
-          const { code, bible } = await loadTranslation(args.translation);
-          const book = findBook(bible, args.book);
-          const text = bible[book]?.[args.chapter]?.[args.verse];
-          if (typeof text !== "string") {
-            throw new Error(`Verse not found: ${book} ${args.chapter}:${args.verse} (${code})`);
-          }
-          return {
-            reference: `${book} ${args.chapter}:${args.verse}`,
-            translation: code,
-            text,
-          };
-        }),
-    );
-
-    server.registerTool(
-      "bible_get_chapter",
-      {
-        description: "Get all available verses in a chapter from a bundled translation.",
-        inputSchema: {
-          book: z.string().min(1).max(80),
-          chapter: z.number().int().positive(),
-          translation: z.string().min(1).max(40).optional(),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => {
-          const { code, bible } = await loadTranslation(args.translation);
-          const book = findBook(bible, args.book);
-          const verses = bible[book]?.[args.chapter];
-          if (!Array.isArray(verses)) {
-            throw new Error(`Chapter not found: ${book} ${args.chapter} (${code})`);
-          }
-          return {
-            reference: `${book} ${args.chapter}`,
-            translation: code,
-            verses: verses.flatMap((text, index) =>
-              index > 0 && typeof text === "string" ? [{ verse: index, text }] : [],
-            ),
-          };
-        }),
-    );
-
-    server.registerTool(
-      "bible_get_passage",
-      {
-        description:
-          "Get an exact verse range plus a separately labeled window of nearby verses from one bundled translation.",
-        inputSchema: {
-          book: z.string().min(1).max(80),
-          chapter: z.number().int().positive(),
-          startVerse: z.number().int().positive(),
-          endVerse: z.number().int().positive().optional(),
-          contextVerses: z.number().int().min(0).max(10).optional(),
-          translation: z.string().min(1).max(40).optional(),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => {
-          const code = resolveAvailableTranslation(args.translation, "KJV", Object.keys(metadata));
-          const { bible } = await loadTranslation(code);
-          return getPassageFromBible(bible, args, code);
-        }),
-    );
-
-    server.registerTool(
-      "bible_compare_translations",
-      {
-        description: "Compare the same passage without blending wording from different translations.",
-        inputSchema: {
-          book: z.string().min(1).max(80),
-          chapter: z.number().int().positive(),
-          startVerse: z.number().int().positive(),
-          endVerse: z.number().int().positive().optional(),
-          contextVerses: z.number().int().min(0).max(10).optional(),
-          translations: z.array(z.string().min(1).max(40)).min(2).max(5),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => {
-          const codes = args.translations.map(code =>
-            resolveAvailableTranslation(code, "KJV", Object.keys(metadata)),
-          );
-          if (new Set(codes).size !== codes.length) {
-            throw new Error("Choose each translation only once.");
-          }
-          const translations = await Promise.all(
-            codes.map(async code => {
-              const { bible } = await loadTranslation(code);
-              return getPassageFromBible(bible, args, code);
-            }),
-          );
-          return { reference: translations[0].reference, translations };
-        }),
-    );
-
-    server.registerTool(
-      "bible_get_cross_references",
-      {
-        description:
-          "Return TSK+ cross-reference suggestions for an OSIS reference (for example, John.3.16); these are study leads, not proof of an explicit link.",
-        inputSchema: {
-          osis: z.string().regex(/^[A-Za-z0-9]+\.[1-9][0-9]*\.[1-9][0-9]*$/),
-          limit: z.number().int().min(1).max(50).optional(),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => ({
-          source: "Treasury of Scripture Knowledge (TSK+)",
-          osis: args.osis,
-          references: rankCrossReferences(crossReferences, args.osis, args.limit ?? 20),
-        })),
-    );
-
-    server.registerTool(
-      "bible_search_topics",
-      {
-        description: "Search topic titles and related-topic labels in Nave's Topical Bible.",
-        inputSchema: {
-          query: z.string().trim().min(1).max(200),
-          limit: z.number().int().min(1).max(50).optional(),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => ({
-          source: "Nave's Topical Bible",
-          query: args.query.trim(),
-          topics: searchNaveTopics(naveNodes, args.query, args.limit ?? 10).map(topic => ({
-            id: topic.id,
-            title: topic.title,
-            path: topic.path,
-            verseCount: topic.verses.length,
-            relatedTopics: topic.relatedTopics,
-          })),
-        })),
-    );
-
-    server.registerTool(
-      "bible_get_topic",
-      {
-        description: "Get one Nave's Topical Bible topic by its exact id from bible_search_topics.",
-        inputSchema: { topicId: z.string().trim().min(1).max(300) },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => {
-          const topic = getNaveTopic(naveNodes, args.topicId);
-          if (!topic) throw new Error(`Nave topic not found: ${args.topicId}`);
-          return {
-            source: "Nave's Topical Bible",
-            id: topic.id,
-            title: topic.title,
-            path: topic.path,
-            depth: topic.depth,
-            verses: topic.verses.slice(0, 100),
-            relatedTopics: topic.relatedTopics,
-            subtopics: topic.childIds
-              .map(id => {
-                const child = getNaveTopic(naveNodes, id);
-                return child ? { id: child.id, title: child.title } : null;
-              })
-              .filter(Boolean),
-          };
-        }),
-    );
-
-    server.registerTool(
-      "bible_search",
-      {
-        description: "Search bundled Bible text for a phrase and return up to 50 matching verses.",
-        inputSchema: {
-          query: z.string().trim().min(1).max(200),
-          translation: z.string().min(1).max(40).optional(),
-          limit: z.number().int().min(1).max(50).optional(),
-        },
-        annotations: readOnly,
-      },
-      args =>
-        runTool(async () => {
-          const { code, bible } = await loadTranslation(args.translation);
-          const query = args.query.trim().toLowerCase();
-          const limit = args.limit ?? 20;
-          const matches = [];
-          for (const [book, chapters] of Object.entries(bible)) {
-            if (!Array.isArray(chapters)) continue;
-            for (let chapter = 1; chapter < chapters.length; chapter += 1) {
-              const verses = chapters[chapter];
-              if (!Array.isArray(verses)) continue;
-              for (let verse = 1; verse < verses.length; verse += 1) {
-                const text = verses[verse];
-                if (typeof text !== "string" || !text.toLowerCase().includes(query)) continue;
-                matches.push({ book, chapter, verse, text });
-                if (matches.length >= limit) {
-                  return { translation: code, query: args.query.trim(), matches };
-                }
-              }
-            }
-          }
-          return { translation: code, query: args.query.trim(), matches };
-        }),
-    );
-  }
+  const translationContext = {
+    availableTranslations: () =>
+      Array.from(
+        new Set(Object.entries(metadata).flatMap(([code, info]) => [code, String(info?.shortname ?? code)])),
+      ),
+    defaultTranslation: () => "KJV",
+    async loadTranslation(code) {
+      const loaded = await loadTranslation(code);
+      return { code: loaded.code, bible: loaded.bible };
+    },
+    listTranslations: () =>
+      Object.entries(metadata).map(([code, info]) => ({
+        code,
+        shortname: info?.shortname ?? code,
+        name: info?.name ?? code,
+        lang: info?.lang ?? null,
+        copyright: info?.copyright_statement ?? null,
+      })),
+  };
+  const tools = createMcpToolSet({ translations: translationContext, crossReferences, naveTopics });
 
   async function createSession() {
-    let session;
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => crypto.randomUUID(),
       onsessioninitialized: sessionId => sessions.set(sessionId, session),
@@ -414,8 +220,8 @@ async function createToolRuntime(assetsDirectory, userDataDirectory, sessions) {
       { name: "touch-grass-bible", version: "1.0.0" },
       { capabilities: { tools: {} } },
     );
-    registerTools(server);
-    session = { server, transport };
+    registerTools(server, tools, z);
+    const session = { server, transport };
     await server.connect(transport);
     return session;
   }
@@ -423,14 +229,24 @@ async function createToolRuntime(assetsDirectory, userDataDirectory, sessions) {
   return { token, createSession };
 }
 
-function createMcpServerController({ assetsDirectory, userDataDirectory, port = DEFAULT_PORT }) {
+function createMcpServerController({
+  assetsDirectory,
+  userDataDirectory,
+  port = DEFAULT_PORT,
+  mcpToolsPath = sharedMcpToolsPath,
+}) {
   let active = null;
 
   async function start() {
     if (active) return { ...active.connection };
 
     const sessions = new Map();
-    const { token, createSession } = await createToolRuntime(assetsDirectory, userDataDirectory, sessions);
+    const { token, createSession } = await createToolRuntime(
+      assetsDirectory,
+      userDataDirectory,
+      sessions,
+      mcpToolsPath,
+    );
     const httpServer = http.createServer(async (request, response) => {
       if (request.url?.split("?", 1)[0] !== MCP_ROUTE) {
         response.writeHead(404).end("Not found");
@@ -497,17 +313,13 @@ function createMcpServerController({ assetsDirectory, userDataDirectory, port = 
       }
     });
 
-    try {
-      await new Promise((resolve, reject) => {
-        httpServer.once("error", reject);
-        httpServer.listen(port, HOST, () => {
-          httpServer.off("error", reject);
-          resolve();
-        });
+    await new Promise((resolve, reject) => {
+      httpServer.once("error", reject);
+      httpServer.listen(port, HOST, () => {
+        httpServer.off("error", reject);
+        resolve();
       });
-    } catch (error) {
-      throw error;
-    }
+    });
 
     const address = httpServer.address();
     if (!address || typeof address === "string") {

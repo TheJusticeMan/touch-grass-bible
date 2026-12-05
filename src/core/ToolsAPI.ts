@@ -1,6 +1,14 @@
 export type ToolArgumentSchema<TSchema = unknown> = {
   type?: "string" | "number" | "integer" | "boolean" | "array" | "object" | "null";
   description?: string;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  maxItems?: number;
+  trim?: boolean;
   properties?: {
     [K in keyof TSchema & string]?: ToolArgumentSchema<TSchema[K]>;
   };
@@ -81,6 +89,14 @@ export class ToolArgumentValidationError extends Error {
 type RuntimeToolArgumentSchema = {
   type?: ToolArgumentSchema["type"];
   description?: string;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  maxItems?: number;
+  trim?: boolean;
   properties?: Record<string, RuntimeToolArgumentSchema>;
   required?: string[];
   items?: RuntimeToolArgumentSchema;
@@ -124,6 +140,37 @@ function validateSchema(schema: RuntimeToolArgumentSchema, value: unknown, path:
     }
   })();
   if (!typeMatches) fail(`must be ${schema.type}`);
+
+  if (typeof value === "string") {
+    const checkedValue = schema.trim ? value.trim() : value;
+    if (schema.minLength !== undefined && checkedValue.length < schema.minLength) {
+      fail(`must contain at least ${schema.minLength} characters`);
+    }
+    if (schema.maxLength !== undefined && checkedValue.length > schema.maxLength) {
+      fail(`must contain at most ${schema.maxLength} characters`);
+    }
+    if (schema.pattern && !new RegExp(schema.pattern).test(checkedValue)) {
+      fail("does not match the required format");
+    }
+  }
+
+  if (typeof value === "number") {
+    if (schema.minimum !== undefined && value < schema.minimum) {
+      fail(`must be at least ${schema.minimum}`);
+    }
+    if (schema.maximum !== undefined && value > schema.maximum) {
+      fail(`must be at most ${schema.maximum}`);
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      fail(`must contain at least ${schema.minItems} items`);
+    }
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      fail(`must contain at most ${schema.maxItems} items`);
+    }
+  }
 
   if (schema.enum && !schema.enum.some(item => deepEqual(item, value))) {
     fail(`must be one of the allowed enum values`);

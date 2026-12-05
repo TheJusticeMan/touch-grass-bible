@@ -2,6 +2,7 @@
 import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
+import { buildSync } from "esbuild";
 
 const root = process.cwd();
 const distDir = join(root, "dist");
@@ -24,6 +25,18 @@ function runOrThrow(command, args, options = {}) {
   }
 }
 
+export function buildElectronMcpToolsModule(outputPath) {
+  buildSync({
+    entryPoints: [join(root, "src", "plugins", "mcpTools.ts")],
+    outfile: outputPath,
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    target: "node18",
+    logLevel: "silent",
+  });
+}
+
 export function buildElectronDist() {
   mkdirSync(distDir, { recursive: true });
   runOrThrow("npm", ["run", "build:bundle:electron"]);
@@ -37,9 +50,9 @@ export function buildElectronDist() {
     }
   }
 
-  const sharedStudyToolsDir = join(distDir, "core");
-  mkdirSync(sharedStudyToolsDir, { recursive: true });
-  cpSync(join(root, "src", "core", "studyTools.mjs"), join(sharedStudyToolsDir, "studyTools.mjs"));
+  const mcpToolsDir = join(distDir, "plugins");
+  mkdirSync(mcpToolsDir, { recursive: true });
+  buildElectronMcpToolsModule(join(mcpToolsDir, "mcpTools.mjs"));
 
   const rootPackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const electronPackagePath = join(distDir, "package.json");

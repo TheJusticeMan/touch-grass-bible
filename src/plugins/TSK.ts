@@ -2,22 +2,9 @@ import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } 
 import { Waypoints } from "lucide";
 import { VerseRef } from "src/models/VerseRef";
 import Plugin from "../core/Plugin";
-import { rankCrossReferences, resolveAvailableTranslation } from "../core/studyTools.mjs";
+import { createBibleGetCrossReferencesTool, rankCrossReferences } from "./TSKTools";
+import { createAppTranslationToolsContext } from "./toolContexts";
 import { TSKCrossRefCategoryID } from "./categoryIDs";
-
-type CrossReferenceToolArgs = {
-  osis: string;
-  translation?: string;
-  limit?: number;
-};
-
-type CrossReferenceToolResult = {
-  source: string;
-  reference: string;
-  osis: string;
-  translation: string;
-  references: { reference: string; osis: string; votes: number; text: string | null }[];
-};
 
 type OSIS = string; // OSIS reference format, e.g., "Gen.1.1"
 
@@ -47,73 +34,11 @@ export default class TSK extends Plugin {
       this.console.error("Failed to load crossrefs.json. Cross references will be unavailable.", e);
     }
     this.registerPalette(TSKCrossRefCategoryID, ({ state }) => new CrossRefCategory(state, this));
-    this.addAPIcommand<CrossReferenceToolArgs, CrossReferenceToolResult>({
-      definition: {
-        function: {
-          name: "bible_get_cross_references",
-          description:
-            "Return ranked TSK+ cross-reference suggestions for a Bible verse; these are study leads, not proof of an explicit link.",
-          parameters: {
-            type: "object",
-            properties: {
-              osis: { type: "string", description: "Single-verse OSIS reference, e.g. John.3.16." },
-              translation: { type: "string" },
-              limit: { type: "integer" },
-            },
-            required: ["osis"],
-            additionalProperties: false,
-          },
-        },
-      },
-      execute: async args => {
-        const normalizedOsis = args.osis.trim();
-        if (!/^[A-Za-z0-9]+\.[1-9][0-9]*\.[1-9][0-9]*$/.test(normalizedOsis)) {
-          throw new Error(`Invalid single-verse OSIS reference: ${args.osis}`);
-        }
-        const [requestedBookCode, chapterText, verseText] = normalizedOsis.split(".");
-        const bookCode = VerseRef.BookShortNames.find(
-          candidate => candidate.toLowerCase() === requestedBookCode?.toLowerCase(),
-        );
-        const chapter = Number.parseInt(chapterText, 10);
-        const verseNumber = Number.parseInt(verseText, 10);
-        if (
-          !bookCode ||
-          !Number.isInteger(chapter) ||
-          !Number.isInteger(verseNumber) ||
-          chapter < 1 ||
-          verseNumber < 1
-        ) {
-          throw new Error(`Invalid single-verse OSIS reference: ${args.osis}`);
-        }
-        const translation = resolveAvailableTranslation(
-          args.translation,
-          this.app.translationState.val,
-          this.app.translationManager.availableTranslations,
-        );
-        const bible = await this.app.translationManager.ensureLoaded(translation);
-        if (!bible) throw new Error(`Translation data is unavailable: ${translation}`);
-        const verse = VerseRef.fromOSIS(`${bookCode}.${chapter}.${verseNumber}`);
-        const references = rankCrossReferences(this.crossRefs, verse.toOSIS(), args.limit ?? 20).map(
-          ({ reference, votes }) => {
-            const target = VerseRef.fromOSIS(reference);
-            const text = bible[target.book]?.[target.chapter]?.[target.verse];
-            return {
-              reference: `${target.book} ${target.chapter}:${target.verse}`,
-              osis: target.toOSIS(),
-              votes,
-              text: typeof text === "string" ? text : null,
-            };
-          },
-        );
-        return {
-          source: "Treasury of Scripture Knowledge (TSK+)",
-          reference: `${verse.book} ${verse.chapter}:${verse.verse}`,
-          osis: verse.toOSIS(),
-          translation,
-          references,
-        };
-      },
-    });
+    const translationContext = createAppTranslationToolsContext(
+      this.app.translationManager,
+      () => this.app.translationState.val,
+    );
+    this.addAPIcommand(createBibleGetCrossReferencesTool(translationContext, this.crossRefs));
 
     this.addVerseAction({
       id: "cross-ref",

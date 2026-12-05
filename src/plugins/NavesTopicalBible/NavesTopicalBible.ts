@@ -9,7 +9,7 @@ import {
 import { GitCompare } from "lucide";
 import { VerseRef } from "src/models/VerseRef";
 import Plugin from "../../core/Plugin";
-import { getNaveTopic, searchNaveTopics } from "../../core/studyTools.mjs";
+import { createBibleGetTopicTool, createBibleSearchTopicsTool } from "./NavesTools";
 import { NavesTopicListCategoryID } from "../categoryIDs";
 import {
   buildNaveIndex,
@@ -33,24 +33,6 @@ type NaveCommand =
       reference: string;
       verse: VerseRef;
     };
-
-type TopicSearchToolArgs = { query: string; limit?: number };
-type TopicSearchToolResult = {
-  source: string;
-  query: string;
-  topics: { id: string; title: string; path: string[]; verseCount: number; relatedTopics: string[] }[];
-};
-type GetTopicToolArgs = { topicId: string };
-type GetTopicToolResult = {
-  source: string;
-  id: string;
-  title: string;
-  path: string[];
-  depth: number;
-  verses: string[];
-  relatedTopics: string[];
-  subtopics: { id: string; title: string }[];
-};
 
 function formatTopicPath(path: string[]): string {
   return path.map(part => part.toTitleCase()).join(" > ");
@@ -124,65 +106,9 @@ export default class NavesTopicalBiblePlugin extends Plugin {
     }
 
     this.registerPalette(NavesTopicListCategoryID, ({ state }) => new NavesTopicCategory(state, this));
-    this.addAPIcommand<TopicSearchToolArgs, TopicSearchToolResult>({
-      definition: {
-        function: {
-          name: "bible_search_topics",
-          description: "Search topic titles and related-topic labels in Nave's Topical Bible.",
-          parameters: {
-            type: "object",
-            properties: {
-              query: { type: "string" },
-              limit: { type: "integer", description: "Maximum results (1-50, default 10)." },
-            },
-            required: ["query"],
-            additionalProperties: false,
-          },
-        },
-      },
-      execute: async args => ({
-        source: "Nave's Topical Bible",
-        query: args.query.trim(),
-        topics: searchNaveTopics(this.index.nodes, args.query, args.limit ?? 10).map(topic => ({
-          id: topic.id,
-          title: topic.title,
-          path: topic.path,
-          verseCount: topic.verses.length,
-          relatedTopics: topic.relatedTopics,
-        })),
-      }),
-    });
-    this.addAPIcommand<GetTopicToolArgs, GetTopicToolResult>({
-      definition: {
-        function: {
-          name: "bible_get_topic",
-          description: "Get a Nave's Topical Bible topic by the exact id returned from bible_search_topics.",
-          parameters: {
-            type: "object",
-            properties: { topicId: { type: "string" } },
-            required: ["topicId"],
-            additionalProperties: false,
-          },
-        },
-      },
-      execute: async ({ topicId }) => {
-        const topic = getNaveTopic(this.index.nodes, topicId);
-        if (!topic) throw new Error(`Nave topic not found: ${topicId}`);
-        return {
-          source: "Nave's Topical Bible",
-          id: topic.id,
-          title: topic.title,
-          path: topic.path,
-          depth: topic.depth,
-          verses: topic.verses.slice(0, 100),
-          relatedTopics: topic.relatedTopics,
-          subtopics: topic.childIds.flatMap(id => {
-            const child = getNaveTopic(this.index.nodes, id);
-            return child ? [{ id: child.id, title: child.title }] : [];
-          }),
-        };
-      },
-    });
+    const getNodes = () => this.index.nodes;
+    this.addAPIcommand(createBibleSearchTopicsTool(getNodes));
+    this.addAPIcommand(createBibleGetTopicTool(getNodes));
 
     this.addVerseAction({
       id: "naves-topic",

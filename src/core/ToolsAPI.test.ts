@@ -41,6 +41,38 @@ describe("ToolsAPI", () => {
     ).toThrow(/already registered/i);
   });
 
+  it("validates string, number, and array constraints", async () => {
+    const api = new ToolsAPI();
+    const tool: Tool<{ query: string; limit: number; codes: string[] }, string> = {
+      definition: {
+        function: {
+          name: "constrained",
+          parameters: {
+            type: "object",
+            properties: {
+              query: { type: "string", trim: true, minLength: 1, maxLength: 20 },
+              limit: { type: "integer", minimum: 1, maximum: 10 },
+              codes: { type: "array", minItems: 2, maxItems: 3, items: { type: "string" } },
+            },
+            required: ["query", "limit", "codes"],
+          },
+        },
+      },
+      execute: () => "ok",
+    };
+    api.registerTool(tool);
+
+    await expect(api.executeTool(tool, { query: "  ", limit: 1, codes: ["KJV", "WEB"] })).rejects.toThrow(
+      /at least 1 characters/i,
+    );
+    await expect(api.executeTool(tool, { query: "John", limit: 11, codes: ["KJV", "WEB"] })).rejects.toThrow(
+      /at most 10/i,
+    );
+    await expect(api.executeTool(tool, { query: "John", limit: 1, codes: ["KJV"] })).rejects.toThrow(
+      /at least 2 items/i,
+    );
+  });
+
   it("names plugin tools by owner so trust grants cannot transfer to another plugin", async () => {
     const api = new ToolsAPI();
     const tool = { definition: { function: { name: "read" } }, execute: () => "ok" };

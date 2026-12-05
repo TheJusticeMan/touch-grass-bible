@@ -1,24 +1,22 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import Plugin from "../core/Plugin";
 import {
-  getPassageFromBible,
-  resolveAvailableTranslation,
-  type StudyPassageInput,
-  type StudyPassageResult,
-} from "../core/studyTools.mjs";
+  createBibleGetChapterTool,
+  createBibleGetPassageTool,
+  createBibleGetVerseTool,
+  createBibleSearchTool,
+} from "./SearchTools";
+import { createAppTranslationToolsContext } from "./toolContexts";
 import { VerseRef, bibleData } from "../models/VerseRef";
 import { BibleSearchCategoryID, GoToVerseCategoryID, TSKCrossRefCategoryID } from "./categoryIDs";
 import { BibleMatch, parseGoToVerseQuery } from "./searchParser.ts";
-
-type BibleGetPassageToolArgs = StudyPassageInput & { translation?: string };
 
 /**
  * Registers Bible text search, structured verse navigation, and passage lookup.
  *
  * The plugin adds separate palette categories for substring search and
- * book/chapter/verse parsing. It also exposes the `bible_get_passage` tool, which
- * resolves and loads an available translation before returning a passage with
- * separately labeled context.
+ * book/chapter/verse parsing. It also exposes tools for verse/chapter lookup,
+ * phrase search, and passage retrieval using available translations.
  *
  * @remarks
  * Search categories depend on loaded translation data. Tool callers receive an
@@ -32,38 +30,14 @@ export default class BibleSearchPlugin extends Plugin {
   async onload(): Promise<void> {
     this.registerPalette(BibleSearchCategoryID, ({ state }) => new BibleSearchCategory(state, this));
     this.registerPalette(GoToVerseCategoryID, ({ state }) => new GoToVerseCategory(state, this));
-    this.addAPIcommand<BibleGetPassageToolArgs, StudyPassageResult>({
-      definition: {
-        function: {
-          name: "bible_get_passage",
-          description:
-            "Retrieve an exact Bible verse range with optional nearby verses kept separately as context.",
-          parameters: {
-            type: "object",
-            properties: {
-              book: { type: "string", description: "Canonical Bible book name, e.g. John." },
-              chapter: { type: "integer" },
-              startVerse: { type: "integer" },
-              endVerse: { type: "integer", description: "Defaults to startVerse." },
-              contextVerses: { type: "integer", description: "Nearby verses on each side, 0-10." },
-              translation: { type: "string", description: "A translation shortname available in Settings." },
-            },
-            required: ["book", "chapter", "startVerse"],
-            additionalProperties: false,
-          },
-        },
-      },
-      execute: async args => {
-        const translation = resolveAvailableTranslation(
-          args.translation,
-          this.app.translationState.val,
-          this.app.translationManager.availableTranslations,
-        );
-        const bible = await this.app.translationManager.ensureLoaded(translation);
-        if (!bible) throw new Error(`Translation data is unavailable: ${translation}`);
-        return getPassageFromBible(bible, args, translation);
-      },
-    });
+    const translationContext = createAppTranslationToolsContext(
+      this.app.translationManager,
+      () => this.app.translationState.val,
+    );
+    this.addAPIcommand(createBibleGetVerseTool(translationContext));
+    this.addAPIcommand(createBibleGetChapterTool(translationContext));
+    this.addAPIcommand(createBibleGetPassageTool(translationContext));
+    this.addAPIcommand(createBibleSearchTool(translationContext));
   }
 }
 
