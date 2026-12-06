@@ -67,6 +67,7 @@ describe("RequestHandler", () => {
           parameters: { type: "object" },
         },
       },
+      getActivityText: args => `Looking up ${args.reference}`,
       execute: ({ reference }) => ({ reference, text: "For God so loved the world" }),
     });
 
@@ -101,9 +102,14 @@ describe("RequestHandler", () => {
       fetch: fetcher,
       authorizeToolCall,
     });
+    const onToolActivity = vi.fn();
 
     await expect(
-      handler.request({ model: "gpt-test", messages: [{ role: "user", content: "Show John 3:16" }] }),
+      handler.request({
+        model: "gpt-test",
+        messages: [{ role: "user", content: "Show John 3:16" }],
+        onToolActivity,
+      }),
     ).resolves.toEqual({ role: "assistant", content: "John 3:16" });
 
     const secondRequest = JSON.parse(String(fetcher.mock.calls[1][1]?.body)) as { messages: unknown[] };
@@ -128,6 +134,50 @@ describe("RequestHandler", () => {
       },
     ]);
     expect(authorizeToolCall).toHaveBeenCalledWith(expect.anything(), { reference: "John 3:16" });
+    expect(onToolActivity).toHaveBeenCalledWith("Looking up John 3:16", "lookup_verse");
+  });
+
+  it("supports more than eight sequential tool rounds by default", async () => {
+    const tools = new ToolsAPI();
+    tools.registerTool({
+      definition: {
+        function: {
+          name: "repeat_lookup",
+          parameters: { type: "object", properties: {}, additionalProperties: false },
+        },
+      },
+      getActivityText: () => "Running a lookup",
+      execute: () => "ok",
+    });
+
+    let requestCount = 0;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => {
+      requestCount += 1;
+      const message =
+        requestCount <= 9
+          ? {
+              role: "assistant",
+              tool_calls: [
+                {
+                  id: `call_${requestCount}`,
+                  type: "function",
+                  function: { name: "repeat_lookup", arguments: "{}" },
+                },
+              ],
+            }
+          : { role: "assistant", content: "Completed after nine tool rounds." };
+      return new Response(JSON.stringify({ choices: [{ message }] }));
+    });
+    const handler = new RequestHandler(tools, {
+      apiKey: "test-key",
+      fetch: fetcher,
+      authorizeToolCall: () => true,
+    });
+
+    await expect(handler.request({ model: "gpt-test", messages: [{ role: "user", content: "Continue" }] })).resolves.toEqual(
+      { role: "assistant", content: "Completed after nine tool rounds." },
+    );
+    expect(fetcher).toHaveBeenCalledTimes(10);
   });
 
   it("includes provider error details and redacts key-like values", async () => {
@@ -222,6 +272,7 @@ describe("RequestHandler", () => {
     const tools = new ToolsAPI();
     tools.registerTool({
       definition: { function: { name: "lookup_verse", parameters: { type: "object" } } },
+      getActivityText: () => "Looking up a verse",
       execute: () => "John 3:16",
     });
     const fetcher = vi
@@ -263,6 +314,7 @@ describe("RequestHandler", () => {
     const execute = vi.fn(() => "unsafe side effect");
     tools.registerTool({
       definition: { function: { name: "dangerous_action", parameters: { type: "object" } } },
+      getActivityText: () => "Running a dangerous action",
       execute,
     });
     const fetcher = vi
@@ -307,10 +359,12 @@ describe("RequestHandler", () => {
     const execute = vi.fn(() => "should not execute");
     tools.registerTool({
       definition: { function: { name: "allowed", parameters: { type: "object" } } },
+      getActivityText: () => "Running allowed tool",
       execute,
     });
     tools.registerTool({
       definition: { function: { name: "blocked", parameters: { type: "object" } } },
+      getActivityText: () => "Running blocked tool",
       execute,
     });
     const fetcher = vi

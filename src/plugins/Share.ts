@@ -33,13 +33,13 @@ export default class SharePlugin extends Plugin {
           { name: "Bible Gateway", url: verse.gatewayURL },
         ].forEach(link =>
           menu.addItem({
-            title: `Open in ${link.name}`,
-            onClick: () => window.open(link.url, "_blank"),
+            label: `Open in ${link.name}`,
+            action: () => window.open(link.url, "_blank"),
           }),
         );
         menu.addItem({
-          title: "Copy verse text to clipboard",
-          onClick: () => {
+          label: "Copy verse text to clipboard",
+          action: () => {
             navigator.clipboard.writeText(
               `${verse.text(VerseRef.defaultTranslation)} (${verse.toString()} ${VerseRef.defaultTranslation})`,
             );

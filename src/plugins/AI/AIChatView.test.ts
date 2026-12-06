@@ -4,6 +4,26 @@ import type AIPlugin from "./AI";
 import type { ChatRequestOptions, ChatResponse, StreamCallback } from "./AIChat";
 import { AIChatView } from "./AIChatView";
 
+if (typeof globalThis.ResizeObserver === "undefined") {
+  class TestResizeObserver implements ResizeObserver {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+
+  Object.defineProperty(globalThis, "ResizeObserver", {
+    configurable: true,
+    value: TestResizeObserver,
+  });
+}
+
+if (typeof Range !== "undefined" && typeof Range.prototype.getClientRects !== "function") {
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => [] as unknown as DOMRectList,
+  });
+}
+
 function makeChatPlugin(
   request: (options: ChatRequestOptions, onDelta?: StreamCallback) => Promise<ChatResponse>,
 ) {
@@ -55,14 +75,23 @@ describe("AIChatView", () => {
     mountedViews.push(view);
     document.body.append(view.el);
 
-    const input = view.el.querySelector<HTMLTextAreaElement>(".ai-chat-input");
+    const input = view.el.querySelector<HTMLElement>(".ai-chat-input .cm-content");
     const form = view.el.querySelector<HTMLFormElement>(".ai-chat-composer");
     expect(view.el.querySelector(".ai-chat-empty")).not.toBeNull();
     expect(input).not.toBeNull();
     expect(form).not.toBeNull();
-    input!.value = "What does John 3:16 say in context?";
-    input!.dispatchEvent(new Event("input", { bubbles: true }));
-    form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    view.draft.val = "What does John 3:16 say in context?";
+    await vi.waitFor(() => expect(input!.textContent).toContain("What does John 3:16 say in context?"));
+
+    input!.focus();
+    const enter = new KeyboardEvent("keydown", {
+      key: "Enter",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    input!.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
 
     await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(view.isSending.val).toBe(false));
@@ -75,7 +104,90 @@ describe("AIChatView", () => {
     expect(view.el.querySelector(".ai-chat-message.is-assistant")?.textContent).toContain(
       "Read John 3:16 in its context first.",
     );
+    expect(view.el.querySelectorAll(".ai-chat-message-content .cm-markdown-editor")).toHaveLength(2);
+    expect(
+      view.el.querySelectorAll(".ai-chat-message-content .cm-content[contenteditable='false']"),
+    ).toHaveLength(2);
     expect(view.status.val).toBe("Ready");
+  });
+
+  it("inserts a newline on Enter without sending", async () => {
+    const request = vi.fn(async () => ({ role: "assistant" as const, content: "unused" }));
+    const view = new AIChatView(makeChatPlugin(request));
+    mountedViews.push(view);
+    document.body.append(view.el);
+
+    view.draft.val = "First line";
+    const input = view.el.querySelector<HTMLElement>(".ai-chat-input .cm-content")!;
+    await vi.waitFor(() => expect(input.textContent).toContain("First line"));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(view.draft.val).toContain("\n"));
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("shows a tool activity label while the model is waiting for a tool", async () => {
+    let requestNumber = 0;
+    const resolveRequests: ((response: ChatResponse) => void)[] = [];
+    const request = vi.fn((options: ChatRequestOptions) => {
+      requestNumber += 1;
+      if (requestNumber === 1) {
+        options.onToolActivity?.("Searching the Bible for love", "bible_search");
+        options.onToolActivity?.("Reading John 3:16", "bible_get_verse");
+      } else {
+        options.onToolActivity?.("Searching Nave's topics for love", "bible_search_topics");
+      }
+      return new Promise<ChatResponse>(resolve => {
+        resolveRequests.push(resolve);
+      });
+    });
+    const view = new AIChatView(makeChatPlugin(request));
+    mountedViews.push(view);
+    document.body.append(view.el);
+
+    view.draft.val = "What does Scripture say about love?";
+    view.el
+      .querySelector<HTMLFormElement>(".ai-chat-composer")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    expect(view.status.val).toBe("Thinking...");
+    const getAssistantToolDetails = (): HTMLDetailsElement[] =>
+      Array.from(
+        view.el.querySelectorAll<HTMLDetailsElement>(".ai-chat-message.is-assistant .ai-chat-tool-details"),
+      );
+    const toolDetails = getAssistantToolDetails()[0];
+    expect(toolDetails.closest(".ai-chat-thread")).not.toBeNull();
+    expect(toolDetails.closest(".ai-chat-message.is-assistant")).not.toBeNull();
+    expect(toolDetails.hidden).toBe(false);
+    expect(toolDetails.open).toBe(false);
+    expect(toolDetails.querySelector("summary")?.textContent).toBe("Tools called (2)");
+    expect(
+      Array.from(toolDetails.querySelectorAll(".ai-chat-tool-entry")).map(entry => entry.textContent),
+    ).toEqual(["bible_searchSearching the Bible for love", "bible_get_verseReading John 3:16"]);
+
+    toolDetails.querySelector("summary")!.click();
+    await vi.waitFor(() => expect(getAssistantToolDetails()[0]?.open).toBe(true));
+    resolveRequests[0]({ role: "assistant", content: "Love is central to the passage." });
+    await vi.waitFor(() => expect(view.isSending.val).toBe(false));
+    expect(getAssistantToolDetails()[0]?.open).toBe(true);
+
+    view.draft.val = "Find topics about love";
+    view.el
+      .querySelector<HTMLFormElement>(".ai-chat-composer")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(getAssistantToolDetails()).toHaveLength(2));
+    expect(getAssistantToolDetails()[0].querySelector("summary")?.textContent).toBe("Tools called (2)");
+    expect(getAssistantToolDetails()[1].querySelector("summary")?.textContent).toBe("Tools called (1)");
+    expect(JSON.stringify(request.mock.calls[1][0].messages)).not.toContain("toolActivities");
+    resolveRequests[1]({ role: "assistant", content: "Here are relevant topics." });
+    await vi.waitFor(() => expect(view.isSending.val).toBe(false));
+
+    Array.from(view.el.querySelectorAll("button"))
+      .find(button => button.textContent?.includes("Clear chat"))!
+      .click();
+    await vi.waitFor(() => expect(getAssistantToolDetails()).toHaveLength(0));
   });
 
   it("inserts the selected verse into the draft without sending it", async () => {
@@ -84,14 +196,20 @@ describe("AIChatView", () => {
     mountedViews.push(view);
     document.body.append(view.el);
 
-    const insertButton = Array.from(view.el.querySelectorAll("button")).find(button =>
-      button.textContent?.includes("Insert selected verse"),
-    );
-    expect(insertButton).toBeDefined();
-    insertButton!.click();
+    const menuButton = view.el.querySelector<HTMLButtonElement>(".ai-chat-composer-actions > button")!;
+    menuButton.click();
+
+    const insertMenuItem = Array.from(
+      document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"),
+    ).find(item => item.textContent?.includes("Append JOHN 3:16 (KJV)"));
+    expect(insertMenuItem).toBeDefined();
+    insertMenuItem!.click();
 
     expect(view.draft.val).toContain("JOHN 3:16 (KJV)");
     expect(view.draft.val).toContain("For God so loved the world.");
+    await vi.waitFor(() =>
+      expect(view.el.querySelector(".ai-chat-input .cm-content")?.textContent).toContain("JOHN 3:16"),
+    );
     expect(request).not.toHaveBeenCalled();
   });
 

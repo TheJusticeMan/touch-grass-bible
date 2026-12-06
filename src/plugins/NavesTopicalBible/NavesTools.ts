@@ -51,6 +51,7 @@ export function createBibleSearchTopicsTool(getNodes: () => NaveStudyNode[]): To
         },
       },
     },
+    getActivityText: args => `Searching Nave's topics for ${args.query}`,
     execute: args => ({
       source: "Nave's Topical Bible",
       query: args.query.trim(),
@@ -91,6 +92,7 @@ export function createBibleGetTopicTool(getNodes: () => NaveStudyNode[]): Tool<
         },
       },
     },
+    getActivityText: args => `Opening Nave's topic ${args.topicId}`,
     execute: args => {
       const nodes = getNodes();
       const topic = getNaveTopic(nodes, args.topicId.trim());

@@ -181,10 +181,10 @@ export class Item {
 }
 
 type MenuVanItem = {
-  title: string;
+  label: string;
   description?: string;
   icon?: IconNode;
-  onClick?: (e: MouseEvent) => void;
+  action?: (e: MouseEvent) => void;
 };
 
 /**
@@ -265,12 +265,12 @@ export class MenuVan {
                 onmousedown: e => e.stopPropagation(),
                 onclick: e => {
                   e.stopPropagation();
-                  item.onClick?.(e);
+                  item.action?.(e);
                   this.hide();
                 },
               },
               item.icon ? renderIcon(item.icon) : null,
-              div({ class: "menu-title" }, item.title),
+              div({ class: "menu-title" }, item.label),
               item.description ? div({ class: "menu-description" }, item.description) : null,
             ),
           ),

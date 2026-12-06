@@ -56,6 +56,7 @@ export function createBibleGetCrossReferencesTool(
         },
       },
     },
+    getActivityText: args => `Finding cross-references for ${args.osis}`,
     execute: async args => {
       const normalizedOsis = args.osis.trim();
       const [requestedBookCode, chapterText, verseText] = normalizedOsis.split(".");

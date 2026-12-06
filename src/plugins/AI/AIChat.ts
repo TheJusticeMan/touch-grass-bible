@@ -5,6 +5,7 @@ import {
   ToolEntry,
   ToolResult,
   ToolsAPI,
+  validateToolArguments,
 } from "../../core/ToolsAPI";
 
 export type ChatMessage = {
@@ -35,6 +36,8 @@ export type ChatRequestOptions = {
   tool_choice?: "auto" | "none" | "required";
   /** Restricts this request to a named subset of registered tools. */
   allowedToolNames?: readonly string[];
+  /** Reports a tool's user-facing activity label while it is being called. */
+  onToolActivity?: (activityText: string, toolName: string) => void;
   signal?: AbortSignal;
 };
 
@@ -146,7 +149,7 @@ export class RequestHandler {
     this.endpoint = options.endpoint ?? "https://api.openai.com/v1/chat/completions";
     this.apiKey = options.apiKey ?? "";
     this.fetcher = (options.fetch ?? globalThis.fetch).bind(globalThis);
-    this.maxToolRounds = options.maxToolRounds ?? 8;
+    this.maxToolRounds = options.maxToolRounds ?? 16;
     this.authorizeToolCall = options.authorizeToolCall;
   }
 
@@ -229,7 +232,9 @@ export class RequestHandler {
         content: response.content ?? null,
         tool_calls: toolCalls,
       });
-      messages.push(...(await this.executeToolCalls(toolCalls, options.allowedToolNames)));
+      messages.push(
+        ...(await this.executeToolCalls(toolCalls, options.allowedToolNames, options.onToolActivity)),
+      );
     }
 
     throw new Error("Unable to complete chat request.");
@@ -297,11 +302,12 @@ export class RequestHandler {
   private async executeToolCalls(
     toolCalls: ToolCall[],
     allowedToolNames?: readonly string[],
+    onToolActivity?: ChatRequestOptions["onToolActivity"],
   ): Promise<ToolResult[]> {
     const results: ToolResult[] = [];
     // Run sequentially so interactive approval prompts never overlap.
     for (const toolCall of toolCalls) {
-      results.push(await this.executeToolCall(toolCall, allowedToolNames));
+      results.push(await this.executeToolCall(toolCall, allowedToolNames, onToolActivity));
     }
     return results;
   }
@@ -309,6 +315,7 @@ export class RequestHandler {
   private async executeToolCall(
     toolCall: ToolCall,
     allowedToolNames?: readonly string[],
+    onToolActivity?: ChatRequestOptions["onToolActivity"],
   ): Promise<ToolResult> {
     const toolCallId = toolCall.id;
     const name = toolCall.function?.name;
@@ -337,6 +344,9 @@ export class RequestHandler {
           error: `Tool is not in this request's allowlist: ${name}`,
         });
       }
+      validateToolArguments(tool.definition.function.parameters, args);
+      const activityText = tool.getActivityText(args).trim().replace(/\s+/g, " ").slice(0, 160);
+      if (activityText) onToolActivity?.(activityText, name);
       if (!this.authorizeToolCall) {
         return this.toolResult(toolCallId, name, {
           error: `Tool execution blocked: no authorization callback is configured for ${name}.`,

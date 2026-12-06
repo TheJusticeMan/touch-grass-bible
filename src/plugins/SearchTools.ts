@@ -136,6 +136,7 @@ export function createBibleGetVerseTool(
         },
       },
     },
+    getActivityText: args => `Reading ${args.book} ${args.chapter}:${args.verse}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const book = requireBook(bible, args.book);
@@ -168,6 +169,7 @@ export function createBibleGetChapterTool(
         },
       },
     },
+    getActivityText: args => `Reading ${args.book} ${args.chapter}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const book = requireBook(bible, args.book);
@@ -209,6 +211,8 @@ export function createBibleGetPassageTool(
         },
       },
     },
+    getActivityText: args =>
+      `Reading ${args.book} ${args.chapter}:${args.startVerse}${args.endVerse ? `-${args.endVerse}` : ""}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation);
       return getPassageFromBible(bible, args, code);
@@ -236,6 +240,7 @@ export function createBibleSearchTool(
         },
       },
     },
+    getActivityText: args => `Searching the Bible for ${args.query}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const query = args.query.trim().toLowerCase();

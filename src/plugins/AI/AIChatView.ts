@@ -1,10 +1,20 @@
-import { View, van } from "@touchgrass/framework";
+import { Prec } from "@codemirror/state";
+import { EditorView, keymap, placeholder } from "@codemirror/view";
+import { MarkdownEditor, MenuVan, View, renderIcon, van } from "@touchgrass/framework";
+import { Plus, Send, Square } from "lucide";
 import { AICategoryID } from "../categoryIDs";
 import type AIPlugin from "./AI";
 import { sanitizeChatErrorMessage, type ChatMessage } from "./AIChat";
 import "./AIChat.css";
 
-const { button, div, form, h2, p, span, textarea } = van.tags;
+const { button, code, details, div, form, h2, li, p, span, summary, ul } = van.tags;
+
+type ToolActivity = { toolName: string; activityText: string };
+type ChatViewMessage = ChatMessage & { toolActivities?: ToolActivity[]; toolActivitiesOpen?: boolean };
+
+function toProviderMessage({ role, content, tool_calls, tool_call_id, name }: ChatViewMessage): ChatMessage {
+  return { role, content, tool_calls, tool_call_id, name };
+}
 
 export const AIChatViewID = "ai-chat";
 
@@ -44,7 +54,7 @@ function readableRequestError(error: unknown, apiKey: string): string {
 export class AIChatView extends View {
   readonly viewTypeId = AIChatViewID;
   isSingleton = true;
-  readonly messages = van.state<ChatMessage[]>([]);
+  readonly messages = van.state<ChatViewMessage[]>([]);
   readonly draft = van.state("");
   readonly isSending = van.state(false);
   readonly status = van.state("Ready");
@@ -54,38 +64,12 @@ export class AIChatView extends View {
   private abortController?: AbortController;
 
   constructor(public plugin: AIPlugin) {
-    super("AI Chat", {});
+    super("Bible study chat", {});
   }
 
   create(): HTMLElement {
     return div(
       { class: "ai-chat-view" },
-      div(
-        { class: "ai-chat-header" },
-        div(
-          { class: "ai-chat-heading" },
-          h2("Bible study chat"),
-          span(() => `Model: ${this.plugin.settings.aiModel}`),
-        ),
-        div(
-          { class: "ai-chat-header-actions" },
-          button(
-            {
-              type: "button",
-              onclick: () => this.plugin.app.commandPalette.open({ topCategory: AICategoryID }),
-            },
-            "AI settings",
-          ),
-          button(
-            {
-              type: "button",
-              disabled: () => this.messages.val.length === 0 && !this.isSending.val,
-              onclick: () => this.clearConversation(),
-            },
-            "Clear chat",
-          ),
-        ),
-      ),
       div(
         {
           class: "ai-chat-log",
@@ -93,59 +77,46 @@ export class AIChatView extends View {
           "aria-live": "polite",
           "aria-relevant": "additions text",
         },
-        () => this.renderMessages(),
+        div({ class: "ai-chat-thread" }, () => this.renderMessages()),
       ),
       div({ class: "ai-chat-error", role: "alert", hidden: () => !this.error.val }, this.error),
-      p({ class: "ai-chat-status", role: "status" }, () => this.status.val),
       form(
         {
           class: "ai-chat-composer",
           onsubmit: (event: SubmitEvent) => {
             event.preventDefault();
-            void this.sendMessage();
+            if (this.isSending.val) this.stopGeneration();
+            else this.sendMessage();
           },
         },
-        textarea({
-          class: "ai-chat-input",
-          "aria-label": "Message the Bible study assistant",
-          rows: 3,
-          placeholder: "Ask a question about Scripture. Enter to send; Shift+Enter for a new line.",
-          value: () => this.draft.val,
-          disabled: () => this.isSending.val,
-          oninput: (event: Event) => {
-            this.draft.val = (event.target as HTMLTextAreaElement).value;
-          },
-          onkeydown: (event: KeyboardEvent) => {
-            if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-            event.preventDefault();
-            void this.sendMessage();
-          },
-        }),
+        this.createComposerEditor(),
         div(
           { class: "ai-chat-composer-actions" },
           button(
             {
               type: "button",
-              onclick: () => this.insertSelectedVerse(),
+              onclick: (e: MouseEvent) =>
+                new MenuVan([
+                  {
+                    label: `Append ${this.plugin.app.verseState.val.toString()} (${this.plugin.app.translationState.val})`,
+                    action: () => this.appendSelectedVerse(),
+                  },
+                ]).showAtMouseEvent(e),
             },
-            "Insert selected verse",
+            renderIcon(Plus),
           ),
           div(
             { class: "ai-chat-send-actions" },
-            button(
-              {
-                type: "button",
-                disabled: () => !this.isSending.val,
-                onclick: () => this.stopGeneration(),
-              },
-              "Stop",
+            span(
+              { onclick: () => this.plugin.app.settingsUI.openPage("ai") },
+              () => this.plugin.settings.aiModel,
             ),
             button(
               {
                 type: "submit",
-                disabled: () => this.isSending.val || !this.draft.val.trim(),
+                disabled: () => !this.isSending.val && !this.draft.val.trim(),
               },
-              "Send",
+              () => (this.isSending.val ? renderIcon(Square) : renderIcon(Send)),
             ),
           ),
         ),
@@ -193,17 +164,59 @@ export class AIChatView extends View {
 
     return div(
       { class: "ai-chat-message-list" },
-      ...messages.map(message =>
+      div(
+        button(
+          {
+            type: "button",
+            onclick: () => this.clearConversation(),
+          },
+          "Clear chat",
+        ),
+      ),
+      ...messages.map((message, index) =>
         div(
           { class: `ai-chat-message is-${message.role}` },
-          span({ class: "ai-chat-message-role" }, message.role === "assistant" ? "Assistant" : "You"),
+          message.toolActivities?.length
+            ? details(
+                {
+                  class: "ai-chat-tool-details",
+                  open: message.toolActivitiesOpen ?? false,
+                  ontoggle: (event: Event) =>
+                    this.setToolActivitiesOpen(index, (event.currentTarget as HTMLDetailsElement).open),
+                },
+                summary(`Tools called (${message.toolActivities.length})`),
+                this.renderToolActivities(message.toolActivities),
+              )
+            : null,
           div(
             { class: "ai-chat-message-content" },
-            message.content || (this.isSending.val && message.role === "assistant" ? "Thinking..." : ""),
+            MarkdownEditor({
+              content: van.state(
+                message.content || (this.isSending.val && message.role === "assistant" ? "Thinking..." : ""),
+              ),
+              readOnly: true,
+            }),
           ),
         ),
       ),
     );
+  }
+
+  private renderToolActivities(activities: ToolActivity[]): HTMLElement {
+    return ul(
+      { class: "ai-chat-tool-list" },
+      ...activities.map(({ toolName, activityText }) =>
+        li({ class: "ai-chat-tool-entry" }, code(toolName), span(activityText)),
+      ),
+    );
+  }
+
+  private setToolActivitiesOpen(messageIndex: number, isOpen: boolean): void {
+    const currentMessage = this.messages.val[messageIndex];
+    if (!currentMessage || currentMessage.toolActivitiesOpen === isOpen) return;
+    const nextMessages = [...this.messages.val];
+    nextMessages[messageIndex] = { ...currentMessage, toolActivitiesOpen: isOpen };
+    this.messages.val = nextMessages;
   }
 
   private async sendMessage(): Promise<void> {
@@ -224,8 +237,13 @@ export class AIChatView extends View {
     this.plugin.chat.endpoint = this.plugin.settings.aiEndpoint;
 
     const previousMessages = this.messages.val;
-    const userMessage: ChatMessage = { role: "user", content };
-    const assistantMessage: ChatMessage = { role: "assistant", content: "" };
+    const userMessage: ChatViewMessage = { role: "user", content };
+    const assistantMessage: ChatViewMessage = {
+      role: "assistant",
+      content: "",
+      toolActivities: [],
+      toolActivitiesOpen: false,
+    };
     const assistantIndex = previousMessages.length + 1;
     const generation = ++this.requestGeneration;
     const controller = new AbortController();
@@ -240,7 +258,7 @@ export class AIChatView extends View {
         role: "system",
         content: `${STUDY_SYSTEM_PROMPT} Preferred app translation: ${preferredTranslation}.`,
       },
-      ...previousMessages,
+      ...previousMessages.map(toProviderMessage),
       userMessage,
     ];
 
@@ -252,6 +270,18 @@ export class AIChatView extends View {
           max_completion_tokens: 2000,
           stream: true,
           signal: controller.signal,
+          onToolActivity: (activityText, toolName) => {
+            if (generation !== this.requestGeneration) return;
+            const nextMessages = [...this.messages.val];
+            const current = nextMessages[assistantIndex];
+            if (!current || current.role !== "assistant") return;
+            nextMessages[assistantIndex] = {
+              ...current,
+              toolActivities: [...(current.toolActivities ?? []), { toolName, activityText }],
+            };
+            this.messages.val = nextMessages;
+            this.scrollToBottom();
+          },
         },
         delta => {
           if (generation !== this.requestGeneration) return false;
@@ -340,7 +370,7 @@ export class AIChatView extends View {
     this.status.val = "Ready";
   }
 
-  private insertSelectedVerse(): void {
+  private appendSelectedVerse(): void {
     const verse = this.plugin.app.verseState.val;
     const quotedVerse = `${verse.toString()} (${this.plugin.app.translationState.val}): "${verse.vTXT}"`;
     this.draft.val = this.draft.val ? `${this.draft.val}\n\n${quotedVerse}` : quotedVerse;
@@ -353,7 +383,21 @@ export class AIChatView extends View {
   }
 
   private focusInput(): void {
-    this.el.querySelector<HTMLTextAreaElement>(".ai-chat-input")?.focus();
+    this.el.querySelector<HTMLElement>(".ai-chat-input .cm-content")?.focus();
+  }
+
+  private createComposerEditor(): HTMLElement {
+    const editor = MarkdownEditor({
+      content: this.draft,
+      readOnly: this.isSending,
+      extensions: [
+        placeholder("Ask a question about Scripture. Enter to send; Shift+Enter for a new line."),
+        EditorView.contentAttributes.of({ "aria-label": "Message the Bible study assistant" }),
+        Prec.highest(keymap.of([{ key: "Shift-Enter", run: () => (void this.sendMessage(), true) }])),
+      ],
+    });
+    editor.classList.add("ai-chat-input");
+    return editor;
   }
 
   private scrollToBottom(): void {

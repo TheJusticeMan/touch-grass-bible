@@ -127,12 +127,12 @@ export default class NavesTopicalBiblePlugin extends Plugin {
             })),
             matches.length > 5
               ? {
-                  title: `Open all ${matches.length} Nave topics for this verse`,
-                  onClick: () => this.openTopicsForVerse(verseInfo.verse),
+                  label: `Open all ${matches.length} Nave topics for this verse`,
+                  action: () => this.openTopicsForVerse(verseInfo.verse),
                 }
               : {
-                  title: `Open command palette with Nave topics for this verse`,
-                  onClick: () => this.openTopicsForVerse(verseInfo.verse),
+                  label: `Open command palette with Nave topics for this verse`,
+                  action: () => this.openTopicsForVerse(verseInfo.verse),
                 },
           ])
           .showAtMouseEvent(verseInfo.event);

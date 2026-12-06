@@ -275,9 +275,9 @@ export default class AIPlugin extends Plugin {
         if (!this.settings.aiApiKey) {
           new MenuVan([
             {
-              title: "AI API key not set",
+              label: "AI API key not set",
               icon: BrainCircuit,
-              onClick: () => this.app.settingsUI.openPage("ai"),
+              action: () => this.app.settingsUI.openPage("ai"),
             },
           ]).showAtMouseEvent(verseInfo.event);
           return;
@@ -730,6 +730,7 @@ export default class AIPlugin extends Plugin {
           },
         },
       },
+      getActivityText: args => `Reranking ${args.candidates.length} candidate verses`,
       execute: async ({ question, candidates, maxVerses = 8 }) => {
         if (!question || !Array.isArray(candidates)) {
           return { primaryVerses: [] };

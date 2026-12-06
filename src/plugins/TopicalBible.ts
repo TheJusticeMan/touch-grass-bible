@@ -50,8 +50,8 @@ export default class TopicalBiblePlugin extends Plugin {
         const topicList = this.topics.getTopicsFromVerse(verseInfo.verse);
         topicList.forEach(topic => {
           menu.addItem({
-            title: topic.toTitleCase(),
-            onClick: () => {
+            label: topic.toTitleCase(),
+            action: () => {
               this.topic.val = topic;
               this.app.commandPalette.open({ topCategory: TopicListCategoryID });
             },

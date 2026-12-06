@@ -17,6 +17,7 @@ describe("ToolsAPI", () => {
           },
         },
       },
+      getActivityText: args => `Reading ${args.reference}`,
       execute,
     };
     api.registerTool(tool);
@@ -34,10 +35,18 @@ describe("ToolsAPI", () => {
 
   it("rejects duplicate registered names", () => {
     const api = new ToolsAPI();
-    api.registerTool({ definition: { function: { name: "same" } }, execute: () => "first" });
+    api.registerTool({
+      definition: { function: { name: "same" } },
+      getActivityText: () => "Running the first tool",
+      execute: () => "first",
+    });
 
     expect(() =>
-      api.registerTool({ definition: { function: { name: "same" } }, execute: () => "second" }),
+      api.registerTool({
+        definition: { function: { name: "same" } },
+        getActivityText: () => "Running the second tool",
+        execute: () => "second",
+      }),
     ).toThrow(/already registered/i);
   });
 
@@ -58,6 +67,7 @@ describe("ToolsAPI", () => {
           },
         },
       },
+      getActivityText: args => `Searching ${args.query}`,
       execute: () => "ok",
     };
     api.registerTool(tool);
@@ -75,7 +85,11 @@ describe("ToolsAPI", () => {
 
   it("names plugin tools by owner so trust grants cannot transfer to another plugin", async () => {
     const api = new ToolsAPI();
-    const tool = { definition: { function: { name: "read" } }, execute: () => "ok" };
+    const tool = {
+      definition: { function: { name: "read" } },
+      getActivityText: () => "Reading",
+      execute: () => "ok",
+    };
     api.registerTool(tool, "trusted-plugin");
 
     expect(api.getToolIdentifier(tool)).toBe("trusted-plugin:read");

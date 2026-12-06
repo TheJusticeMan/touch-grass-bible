@@ -386,14 +386,14 @@ class IndexView extends View {
                   e.preventDefault();
                   new MenuVan([
                     {
-                      title: "Edit Topic",
+                      label: "Edit Topic",
                       icon: Pencil,
-                      onClick: () => this.plugin.openView({ topic: q.id }),
+                      action: () => this.plugin.openView({ topic: q.id }),
                     },
                     {
-                      title: "Add Child Topic",
+                      label: "Add Child Topic",
                       icon: Plus,
-                      onClick: () => {
+                      action: () => {
                         const newId = this.plugin.genID();
                         q.children.val = [...q.children.val, newId];
 
@@ -401,9 +401,9 @@ class IndexView extends View {
                       },
                     },
                     {
-                      title: "Delete Topic",
+                      label: "Delete Topic",
                       icon: Trash2,
-                      onClick: () =>
+                      action: () =>
                         (this.plugin.topics.val = this.plugin.topics.val.filter(quest => quest !== q)),
                     },
                   ]).showAtMouseEvent(e);
@@ -577,8 +577,8 @@ class TopicView extends View<{ id: number }> {
                         },
                       })),
                     {
-                      title: "Create New Topic",
-                      onClick: () => {
+                      label: "Create New Topic",
+                      action: () => {
                         const newId = this.plugin.genID();
                         this.cTopic.val.children.val = [...this.cTopic.val.children.val, newId];
 

@@ -40,6 +40,7 @@ export type ToolDefinition<TArgs extends Record<string, unknown> = Record<string
 
 export type Tool<TArgs extends Record<string, unknown> = Record<string, unknown>, TResult = unknown> = {
   definition: ToolDefinition<TArgs>;
+  getActivityText: (args: TArgs) => string;
   execute: ToolCallback<TArgs, TResult>;
 };
 
@@ -149,6 +150,7 @@ function validateSchema(schema: RuntimeToolArgumentSchema, value: unknown, path:
     if (schema.maxLength !== undefined && checkedValue.length > schema.maxLength) {
       fail(`must contain at most ${schema.maxLength} characters`);
     }
+    // eslint-disable-next-line security/detect-non-literal-regexp
     if (schema.pattern && !new RegExp(schema.pattern).test(checkedValue)) {
       fail("does not match the required format");
     }

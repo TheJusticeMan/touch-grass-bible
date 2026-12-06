@@ -1,4 +1,4 @@
-import { EditorState, Extension } from "@codemirror/state";
+import { Compartment, EditorState, Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { markdown } from "@codemirror/lang-markdown";
@@ -45,10 +45,14 @@ const editorTheme = EditorView.theme({
 export interface MarkdownEditorOptions {
   content: State<string>;
   extensions?: Extension[];
+  readOnly?: boolean | State<boolean>;
 }
 
 export function MarkdownEditor(options: MarkdownEditorOptions): HTMLElement {
-  const { content, extensions = [] } = options;
+  const { content, extensions = [], readOnly = false } = options;
+  const isReadOnly = (): boolean => (typeof readOnly === "boolean" ? readOnly : readOnly.val);
+  const readOnlyCompartment = new Compartment();
+  let currentReadOnly = isReadOnly();
 
   const updateListener = EditorView.updateListener.of(update => {
     if (update.docChanged) {
@@ -70,6 +74,10 @@ export function MarkdownEditor(options: MarkdownEditorOptions): HTMLElement {
       history(),
       keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab]),
       EditorView.lineWrapping,
+      readOnlyCompartment.of([
+        EditorState.readOnly.of(currentReadOnly),
+        EditorView.editable.of(!currentReadOnly),
+      ]),
       editorTheme,
       updateListener,
       ...extensions,
@@ -78,6 +86,28 @@ export function MarkdownEditor(options: MarkdownEditorOptions): HTMLElement {
 
   const wrapper = van.tags.div({ class: "cm-markdown-editor" });
   const view = new EditorView({ state, parent: wrapper });
+  wrapper.append(
+    van.tags.span(
+      { hidden: true, "aria-hidden": "true" },
+      () => {
+        const nextValue = content.val;
+        if (nextValue !== view.state.doc.toString()) {
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextValue } });
+        }
+        const nextReadOnly = isReadOnly();
+        if (nextReadOnly !== currentReadOnly) {
+          currentReadOnly = nextReadOnly;
+          view.dispatch({
+            effects: readOnlyCompartment.reconfigure([
+              EditorState.readOnly.of(currentReadOnly),
+              EditorView.editable.of(!currentReadOnly),
+            ]),
+          });
+        }
+        return "";
+      },
+    ),
+  );
 
   const observer = new MutationObserver(() => {
     if (!wrapper.isConnected) {

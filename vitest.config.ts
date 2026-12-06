@@ -4,9 +4,9 @@ import path from "path";
 export default defineConfig({
   resolve: {
     alias: {
-      src: path.resolve(__dirname, "src"),
-      "@platform": path.resolve(__dirname, "src/platform/current.ts"),
-      "@touchgrass/framework": path.resolve(__dirname, "packages/framework/src/index.ts"),
+      src: path.resolve(import.meta.dirname, "src"),
+      "@platform": path.resolve(import.meta.dirname, "src/platform/current.ts"),
+      "@touchgrass/framework": path.resolve(import.meta.dirname, "packages/framework/src/index.ts"),
     },
   },
   test: {

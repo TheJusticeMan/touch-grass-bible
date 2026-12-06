@@ -330,9 +330,9 @@ class JournalPanel extends View {
     e.preventDefault();
     return new MenuVan()
       .addItem({
-        title: "Remove Entry",
+        label: "Remove Entry",
         icon: Trash,
-        onClick: () => this.pruneEntry(entry),
+        action: () => this.pruneEntry(entry),
       })
       .showAtMouseEvent(e);
   }

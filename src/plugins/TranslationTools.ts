@@ -18,6 +18,7 @@ export function createBibleListTranslationsTool(
         parameters: { type: "object", properties: {}, additionalProperties: false },
       },
     },
+    getActivityText: () => "Listing available Bible translations",
     execute: () => context.listTranslations(),
   };
 }
@@ -50,6 +51,8 @@ export function createBibleCompareTranslationsTool(
         },
       },
     },
+    getActivityText: args =>
+      `Comparing ${args.book} ${args.chapter}:${args.startVerse} in ${args.translations.join(", ")}`,
     execute: async args => {
       const codes = args.translations.map(code =>
         resolveAvailableTranslation(code, context.defaultTranslation(), context.availableTranslations()),
