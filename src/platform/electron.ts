@@ -1,5 +1,5 @@
-import { pickBrowserFileText, saveBrowserFile } from "./browserFileIO";
 import type { McpServerConnection } from "@touchgrass/framework";
+import { pickBrowserFileText, saveBrowserFile } from "./browserFileIO";
 import type { PlatformBridge } from "./types";
 
 function uint8ToBase64(bytes: Uint8Array): string {

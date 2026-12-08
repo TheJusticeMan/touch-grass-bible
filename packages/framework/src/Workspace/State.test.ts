@@ -1,5 +1,5 @@
-import { describe, expect, test } from "vitest";
 import van from "vanjs-core";
+import { describe, expect, test } from "vitest";
 import { LayoutController, View, viewStateController } from "./State";
 import type { PanelContainerSerialized } from "./Types";
 

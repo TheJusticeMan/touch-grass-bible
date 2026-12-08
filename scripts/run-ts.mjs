@@ -2,7 +2,7 @@
 import { build } from "esbuild";
 import { existsSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, basename, extname } from "node:path";
+import { basename, extname, join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 if (args.length === 0 || args[0] === "--help" || args[0] === "-h") {

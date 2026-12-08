@@ -1,5 +1,5 @@
 import { Component } from "@touchgrass/framework";
-import { describe, test, expect, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 // Concrete subclass for testing the abstract Component base class
 class TestComponent extends Component {

@@ -1,5 +1,8 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import Plugin from "../core/Plugin";
+import { VerseRef, bibleData } from "../models/VerseRef";
+import { BibleSearchCategoryID, GoToVerseCategoryID, TSKCrossRefCategoryID } from "./categoryIDs";
+import { BibleMatch, parseGoToVerseQuery } from "./searchParser.ts";
 import {
   createBibleGetChapterTool,
   createBibleGetPassageTool,
@@ -7,9 +10,6 @@ import {
   createBibleSearchTool,
 } from "./SearchTools";
 import { createAppTranslationToolsContext } from "./toolContexts";
-import { VerseRef, bibleData } from "../models/VerseRef";
-import { BibleSearchCategoryID, GoToVerseCategoryID, TSKCrossRefCategoryID } from "./categoryIDs";
-import { BibleMatch, parseGoToVerseQuery } from "./searchParser.ts";
 
 /**
  * Registers Bible text search, structured verse navigation, and passage lookup.

@@ -1,6 +1,6 @@
-import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
-import { Range, RangeSet, Extension } from "@codemirror/state";
 import { syntaxTree } from "@codemirror/language";
+import { Extension, Range, RangeSet } from "@codemirror/state";
+import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import van from "vanjs-core";
 
 /**

@@ -4,7 +4,8 @@ import info from "@build-info";
 import { createPlatformBridge } from "@platform";
 import {
   App,
-  SettingsStore,
+  mergeReactive,
+  reactive,
   State,
   van,
   type Panel,
@@ -34,7 +35,6 @@ import {
   TranslationsPlugin,
   TSKPlugin,
 } from "./plugins";
-import { clampBaseFontSize } from "./ui/pinchZoom";
 import { VerseScreen } from "./ui/VerseScreen";
 
 /**
@@ -57,28 +57,21 @@ import { VerseScreen } from "./ui/VerseScreen";
  * @method saveSettings - Persists the current settings.
  */
 export default class TouchGrassBibleApp extends App {
-  settings: TGAppSettings = DEFAULT_SETTINGS;
+  settings = reactive(DEFAULT_SETTINGS);
   plugins = new InternalPlugins(this);
   externalPlugins: ExternalPlugins | null = null;
   toolsAPI = new ToolsAPI();
   private _verseActions: Map<string, IconActionItem> = new Map();
   private verseActions: State<IconActionItem[]> = van.state([]);
   firstLoad = true;
-  readonly settingsStore: SettingsStore<TGAppSettings>;
   readonly translationManager: TranslationManager;
   readonly verseState = this.commandPalette.useState(new VerseRef("GENESIS", 1, 1));
   readonly translationState = this.commandPalette.useState<translation>("KJV");
   private readonly verseStateListeners: Set<(value: VerseRef, previous: VerseRef) => void> = new Set();
   lastOpenedVerseScreen: VerseScreen | null = null;
 
-  constructor(doc: Document, platformBridge: PlatformBridge) {
-    super(doc, "Touch Grass Bible", platformBridge, createDefaultWorkspaceLayout());
-    this.settingsStore = new SettingsStore<TGAppSettings>({
-      defaultValue: DEFAULT_SETTINGS,
-      defaultSaveDelayMs: 5000,
-      fileManager: this.files,
-      fileName: "app-data",
-    });
+  constructor(platformBridge: PlatformBridge) {
+    super("Touch Grass Bible", platformBridge, createDefaultWorkspaceLayout());
     this.translationManager = new TranslationManager(this);
     this.initializeVanVerseStateBridge();
   }
@@ -134,21 +127,17 @@ export default class TouchGrassBibleApp extends App {
     return () => this.verseStateListeners.delete(listener);
   }
 
-  setFontSize(value: number, persist = false, roundToWhole = true): number {
-    const nextFontSize = clampBaseFontSize(value, roundToWhole);
-    this.settings.style.fontSize = nextFontSize;
-    document.documentElement.style.setProperty("--font-size-base", `${nextFontSize}px`);
-    if (persist) {
-      void this.settingsStore.save();
-    }
-    return nextFontSize;
-  }
-
   async onload() {
-    //this.workspace.on("ArrowRightKeyDown", () => this.workspace.activateView());
+    mergeReactive(this.settings, {
+      ...DEFAULT_SETTINGS,
+      ...(await this.files.loadConfigObject<Partial<TGAppSettings>>("app-data")),
+    });
+    this.files.reactiveThrottleSaveObject("app-data", this.settings);
 
-    this.settings = await this.settingsStore.load();
-    this.setFontSize(this.settings.style.fontSize);
+    van.derive(() =>
+      document.documentElement.style.setProperty("--font-size-base", `${this.settings.fontSize.val}px`),
+    );
+
     this.ensureMainScreenTab();
 
     await this.translationManager.loadAvailableTranslations();
@@ -161,7 +150,8 @@ export default class TouchGrassBibleApp extends App {
     }
     this.registerWorkspaceViews();
 
-    this.console.enabled = this.settings.enableLogging;
+    van.derive(() => (this.console.enabled = this.settings.enableLogging.val));
+
     this.console.log(info.name, info.version, "loaded");
     //this.workspace.on("Ctrl+EnterKeyDown", () => !this.commandPalette.isOpen && this.commandPalette.open());
 
@@ -351,13 +341,4 @@ export default class TouchGrassBibleApp extends App {
   }
 }
 
-/* if (document.readyState !== "loading") {
-  // The DOM is already ready
-  console.log("DOM already loaded, initializing app...");
- */ new TouchGrassBibleApp(document, createPlatformBridge());
-/* } else {
-  // The DOM is still loading, so wait for the event
-  console.log("Waiting for DOM to load...");
-  document.addEventListener("DOMContentLoaded", () => new TouchGrassBibleApp(document));
-}
- */
+new TouchGrassBibleApp(createPlatformBridge());

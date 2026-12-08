@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
 import van from "vanjs-core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { dropdown } from "./UIComponents";
 
 const choices = [

@@ -1,12 +1,12 @@
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { markdown } from "@codemirror/lang-markdown";
+import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, Extension } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { markdown } from "@codemirror/lang-markdown";
-import { history, defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
 import van, { State } from "vanjs-core";
 import { livePreviewPlugin } from "./livePreviewPlugin";
-import { interactiveTaskLists } from "./taskListPlugin";
 import "./MarkdownEditor.css";
+import { interactiveTaskLists } from "./taskListPlugin";
 
 const editorTheme = EditorView.theme({
   "&": {
@@ -87,26 +87,23 @@ export function MarkdownEditor(options: MarkdownEditorOptions): HTMLElement {
   const wrapper = van.tags.div({ class: "cm-markdown-editor" });
   const view = new EditorView({ state, parent: wrapper });
   wrapper.append(
-    van.tags.span(
-      { hidden: true, "aria-hidden": "true" },
-      () => {
-        const nextValue = content.val;
-        if (nextValue !== view.state.doc.toString()) {
-          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextValue } });
-        }
-        const nextReadOnly = isReadOnly();
-        if (nextReadOnly !== currentReadOnly) {
-          currentReadOnly = nextReadOnly;
-          view.dispatch({
-            effects: readOnlyCompartment.reconfigure([
-              EditorState.readOnly.of(currentReadOnly),
-              EditorView.editable.of(!currentReadOnly),
-            ]),
-          });
-        }
-        return "";
-      },
-    ),
+    van.tags.span({ hidden: true, "aria-hidden": "true" }, () => {
+      const nextValue = content.val;
+      if (nextValue !== view.state.doc.toString()) {
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextValue } });
+      }
+      const nextReadOnly = isReadOnly();
+      if (nextReadOnly !== currentReadOnly) {
+        currentReadOnly = nextReadOnly;
+        view.dispatch({
+          effects: readOnlyCompartment.reconfigure([
+            EditorState.readOnly.of(currentReadOnly),
+            EditorView.editable.of(!currentReadOnly),
+          ]),
+        });
+      }
+      return "";
+    }),
   );
 
   const observer = new MutationObserver(() => {

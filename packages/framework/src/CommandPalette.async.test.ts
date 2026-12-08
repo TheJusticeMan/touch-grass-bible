@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, test, vi } from "vitest";
 import van from "vanjs-core";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { App } from "./App";
 import { CommandCategory, CommandPalette, type CommandPaletteState } from "./CommandPalette";
 import { Workspace } from "./Workspace";
-import type { App } from "./App";
 import type { PanelContainerSerialized } from "./Workspace/Types";
-import type { stateMapping } from "./Workspace";
+import type { stateMapping } from "./reactive";
 
 const MINIMAL_LAYOUT: PanelContainerSerialized = {
   type: "panel",

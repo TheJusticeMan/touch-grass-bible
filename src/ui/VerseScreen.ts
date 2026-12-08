@@ -3,7 +3,7 @@ import { highlight, HighlightRule, renderIcon, State, van, View } from "@touchgr
 import { GoToVerseCategoryID, TSKCrossRefCategoryID } from "src/plugins/categoryIDs";
 import TouchGrassBibleApp from "../main";
 import { VerseRef, type translation } from "../models/VerseRef";
-import { createPinchZoomHandler } from "./pinchZoom";
+import { clampBaseFontSize, createPinchZoomHandler } from "./pinchZoom";
 import "./VerseScreen.css";
 
 const { div, h2, i, b, span } = van.tags;
@@ -140,12 +140,12 @@ export class VerseScreen extends View<VerseScreenState> {
         class: "screen-view content",
         style: "overflow: auto;",
         ...createPinchZoomHandler(scale => {
-          const size = this.app.setFontSize(scale, false, false);
+          this.app.settings.fontSize.val = clampBaseFontSize(scale);
           this.el
             .querySelector(".verse-container.active")
             ?.scrollIntoView({ behavior: "instant", block: "start" });
-          return size;
-        }, this.app.settings.style.fontSize),
+          return this.app.settings.fontSize.val;
+        }, this.app.settings.fontSize.val),
         onscroll: (e: Event) => {
           if (isLoading) return;
 

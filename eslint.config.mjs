@@ -1,8 +1,8 @@
-import globals from "globals";
-import pluginJs from "@eslint/js";
-import tseslint from "typescript-eslint";
-import pluginSecurity from "eslint-plugin-security";
 import css from "@eslint/css";
+import pluginJs from "@eslint/js";
+import pluginSecurity from "eslint-plugin-security";
+import globals from "globals";
+import tseslint from "typescript-eslint";
 import localRules from "./eslint-local-rules.mjs";
 
 export default [

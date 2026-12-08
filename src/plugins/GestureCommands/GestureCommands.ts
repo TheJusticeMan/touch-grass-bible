@@ -4,8 +4,10 @@ import {
   CommandItem,
   CommandPaletteState,
   GestureCommand,
-  GestureHandler,
+  gesturehandler,
+  mergeReactive,
   Offset,
+  reactive,
   renderIcon,
   stateMapping,
   van,
@@ -41,37 +43,35 @@ const defaultSettings: GestureCommandsSettings = {
  * @see GestureHandler
  */
 export default class GesturePlugin extends Plugin {
-  settings: GestureCommandsSettings = defaultSettings;
+  settings = reactive(defaultSettings);
   lastLine: Offset[] = [];
   async onload(): Promise<void> {
-    this.settings = await this.loadSettings(defaultSettings);
+    mergeReactive(this.settings, await this.loadSettings(defaultSettings));
+    this.reactiveThrottleSaveSettings(this.settings);
 
     const el = button(
-      { class: "gesture-button", onclick: () => this.app.commandPalette.open({ topCategory: "" }) },
+      {
+        onclick: () => this.app.commandPalette.open({ topCategory: "" }),
+        ...gesturehandler(
+          this.settings.commandGestures.val,
+          line => {
+            this.lastLine = line;
+            this.app.commandPalette.open({ topCategory: GestureAddCommandsCategoryID });
+          },
+          ({ id }) => {
+            const matched = this.settings.commandGestures.val.find(gesture => gesture.id === id);
+            if (!matched) {
+              this.app.console.warn(`Gesture command with id "${id}" not found.`);
+            }
+          },
+          "gesture-button",
+        ),
+      },
       renderIcon(Terminal),
     );
 
     van.add(this.app.contentEl, el);
-    new GestureHandler(
-      el,
-      this.settings.commandGestures,
-      line => {
-        this.lastLine = line;
-        this.app.commandPalette.open({ topCategory: GestureAddCommandsCategoryID });
-      },
-      ({ id }) => {
-        const matched = this.settings.commandGestures.find(gesture => gesture.id === id);
-        if (!matched) {
-          this.app.console.warn(`Gesture command with id "${id}" not found.`);
-        }
-      },
-    );
-
     this.registerPalette(GestureAddCommandsCategoryID, ({ state }) => new AddGesture(state, this), true);
-  }
-
-  saveGestures() {
-    this.saveSettings(this.settings);
   }
 }
 
@@ -116,14 +116,16 @@ class AddGesture extends CommandCategory<Command> {
       title: `Add Gesture for: ${command.name}`,
       description: command.description,
       click: () => {
-        this.plugin.settings.commandGestures.push({
-          id: command.id,
-          name: command.name,
-          gesturePath: JSON.stringify(
-            this.plugin.lastLine.map(p => [Number(p.x.toFixed(2)), Number(p.y.toFixed(2))]),
-          ),
-        });
-        this.plugin.saveGestures();
+        this.plugin.settings.commandGestures.val = [
+          ...this.plugin.settings.commandGestures.val,
+          {
+            id: command.id,
+            name: command.name,
+            gesturePath: JSON.stringify(
+              this.plugin.lastLine.map(p => [Number(p.x.toFixed(2)), Number(p.y.toFixed(2))]),
+            ),
+          },
+        ];
         return true;
       },
     };

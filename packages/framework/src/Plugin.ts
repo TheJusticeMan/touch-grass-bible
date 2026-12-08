@@ -1,10 +1,10 @@
 import van, { State } from "vanjs-core";
 import { App } from "./App";
 import { Command, CommandPaletteState } from "./CommandPalette";
-
 import { BrowserConsole } from "./MyBrowserConsole";
+import { stateMapping } from "./reactive";
 import { RootSettingPage } from "./SettingPage";
-import { stateMapping, View } from "./Workspace";
+import { View } from "./Workspace";
 
 /**
  * Base lifecycle unit for plugin-like objects.
@@ -336,6 +336,16 @@ export class ePlugin<AppType extends App = App> extends Component {
    */
   async saveSettings<T>(settings: T) {
     await this.app.files.saveConfigObject<T>(this.manifest.id, settings);
+  }
+
+  /**
+   * Sets up a reactive save mechanism for this plugin's settings.
+   *
+   * @typeParam T - Settings object shape.
+   * @param source - Reactive source to watch and persist.
+   */
+  reactiveThrottleSaveSettings<T extends Record<string, unknown>>(source: stateMapping<T>) {
+    this.app.files.reactiveThrottleSaveObject(this.manifest.id, source);
   }
 }
 

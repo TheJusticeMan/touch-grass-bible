@@ -1,5 +1,5 @@
-import { eExternalPlugins } from "@touchgrass/framework";
 import type { PlatformTarget } from "@touchgrass/framework";
+import { eExternalPlugins } from "@touchgrass/framework";
 import TouchGrassBibleApp from "../main";
 import { HOST_MODULE_ID, createExternalHostApi } from "./ExternalHostApi";
 import Plugin, { type PluginMetadata } from "./Plugin";

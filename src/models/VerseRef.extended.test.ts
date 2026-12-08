@@ -2,7 +2,7 @@
  * Additional VerseRef tests covering URL getters, chapter navigation,
  * and data accessors that require mock bible data.
  */
-import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { VerseRef } from "./VerseRef";
 
 // ---------------------------------------------------------------------------

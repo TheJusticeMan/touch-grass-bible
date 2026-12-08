@@ -1,9 +1,9 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import Plugin from "../core/Plugin";
-import { createBibleCompareTranslationsTool, createBibleListTranslationsTool } from "./TranslationTools";
-import { createAppTranslationToolsContext } from "./toolContexts";
 import { translation } from "../models/VerseRef";
+import { createBibleCompareTranslationsTool, createBibleListTranslationsTool } from "./TranslationTools";
 import { TranslationsCategoryID } from "./categoryIDs";
+import { createAppTranslationToolsContext } from "./toolContexts";
 
 /**
  * Registers translation selection and passage-comparison capabilities.

@@ -1,17 +1,18 @@
-import { IconNode } from "lucide";
-
-import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, X } from "lucide";
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, IconNode, X } from "lucide";
 import van, { ChildDom, State } from "vanjs-core";
 import { App } from "./App";
 import "./CommandPalette.css";
-import { escapeRegExp } from "./escapeRegExp";
+import {
+  COMMAND_PALETTE_CONFIG_NAME,
+  CommandPaletteSettings,
+  DEFAULT_COMMAND_PALETTE_SETTINGS,
+} from "./CommandPaletteSettings";
 import { touchDragger } from "./Event";
 import { highlight, HighlightRule } from "./highlighter";
-import { renderIcon } from "./Icons";
-import { PaletteSettingsController } from "./PaletteSettingsController";
 import { Platform } from "./Platform";
-import { toggle } from "./UIComponents";
-import { stateMapping, View } from "./Workspace";
+import { mergeReactive, reactive, stateMapping } from "./reactive";
+import { renderIcon, toggle } from "./UIComponents";
+import { View } from "./Workspace";
 
 const { button, div, input, br, span } = van.tags;
 
@@ -204,12 +205,12 @@ class LoadableCommandCategory<T = unknown> {
  * @see View
  */
 export class CommandPalette extends View<CommandPaletteState> {
+  /** Settings */
+  settings = reactive(DEFAULT_COMMAND_PALETTE_SETTINGS);
   /** Stable workspace view id used for the floating command palette. */
   public viewTypeId: string = "command-palette";
   /** Keep a stable singleton instance so reopening preserves existing reactivity graph. */
   public isSingleton = true;
-  /** Persisted palette settings adapter for category order and visibility. */
-  private readonly settingsController: PaletteSettingsController<LoadableCommandCategory>;
   /** User-visible categories. */
   private readonly registeredPalettes: State<LoadableCommandCategory[]> = van.state([]);
   /** Hidden categories that can still be reached by id or search. */
@@ -245,11 +246,6 @@ export class CommandPalette extends View<CommandPaletteState> {
    */
   constructor(public readonly app: App) {
     super("", { expanded: true, query: "", topCategory: "", maxItems: 15 });
-    this.settingsController = new PaletteSettingsController(
-      this.app,
-      this.registeredPalettes,
-      this.state.topCategory,
-    );
 
     const palettesById = van.derive(() => new Map(this.allPalettes.map(palette => [palette.id, palette])));
     const overviewPalettesById = van.derive(() => new Set(this.overviewPalettes.val));
@@ -277,7 +273,7 @@ export class CommandPalette extends View<CommandPaletteState> {
           ...(topCategory.val?.category.siblings
             ? topCategory.val.category.siblings.map(id => palettesById.val.get(id)) || []
             : this.registeredPalettes.val.filter(
-                p => !this.settingsController.isCategoryDisabled(p.id) && topCategory.val?.id !== p.id,
+                p => this.isCategoryEnabled(p.id) && topCategory.val?.id !== p.id,
               )),
         ].filter(
           (palette): palette is LoadableCommandCategory =>
@@ -364,18 +360,51 @@ export class CommandPalette extends View<CommandPaletteState> {
       ...((trimmedQuery.val && [
         {
           // eslint-disable-next-line security/detect-non-literal-regexp
-          regEXP: new RegExp(`(${escapeRegExp(trimmedQuery.val)})`, "ig"),
+          regEXP: new RegExp(`(${RegExp.escape(trimmedQuery.val)})`, "ig"),
           callback: (match: string) => span({ class: "highlighted-query" }, match),
         },
       ]) ||
         []),
       { regEXP: /\n/g, callback: () => br() },
     ]);
+
+    van.derive(() => {
+      void this.registeredPalettes.val; // Establish dependency on registeredPalettes for reactivity
+      const order = this.settings.categoryOrder.val;
+      if (!order.length) return;
+
+      const sortedPalettes = [...this.registeredPalettes.val].sort((a, b) => {
+        const ai = order.indexOf(a.id);
+        const bi = order.indexOf(b.id);
+        const aIndex = ai === -1 ? Number.MAX_SAFE_INTEGER : ai;
+        const bIndex = bi === -1 ? Number.MAX_SAFE_INTEGER : bi;
+        return aIndex - bIndex;
+      });
+      if (
+        JSON.stringify(sortedPalettes.map(p => p.id)) ===
+        JSON.stringify(this.registeredPalettes.val.map(p => p.id))
+      )
+        return;
+      setTimeout(() => (this.registeredPalettes.val = sortedPalettes));
+    });
   }
 
   /** Loads the persisted category order and disabled palette settings. */
   async initializeSettings(): Promise<void> {
-    await this.settingsController.initializeSettings();
+    mergeReactive(this.settings, {
+      ...DEFAULT_COMMAND_PALETTE_SETTINGS,
+      ...(await this.app.files.loadConfigObject<Partial<CommandPaletteSettings>>(
+        COMMAND_PALETTE_CONFIG_NAME,
+      )),
+    });
+
+    van.derive(
+      () =>
+        this.settings.disabledPalettes.val.includes(this.state.topCategory.val) &&
+        (this.state.topCategory.val = ""),
+    );
+
+    this.app.files.reactiveThrottleSaveObject(COMMAND_PALETTE_CONFIG_NAME, this.settings);
   }
 
   /** Focuses the search input whenever the view is mounted. */
@@ -541,7 +570,6 @@ export class CommandPalette extends View<CommandPaletteState> {
       this.registeredHiddenPalettes.val = [...this.registeredHiddenPalettes.val, palette];
     } else {
       this.registeredPalettes.val = [...this.registeredPalettes.val, palette];
-      this.settingsController.applyCategoryOrder();
     }
     return palette as LoadableCommandCategory<T>;
   }
@@ -562,38 +590,20 @@ export class CommandPalette extends View<CommandPaletteState> {
   }
 
   /** Whether a category id is currently disabled in user settings. */
-  isCategoryDisabled(id: string): boolean {
-    return this.settingsController.isCategoryDisabled(id);
+  isCategoryEnabled(id: string): boolean {
+    return !this.settings.disabledPalettes.val.includes(id);
   }
 
-  /** Replaces the persisted disabled-category list. */
-  setDisabledPalettes(ids: string[]): void {
-    this.settingsController.setDisabledPalettes(ids);
-  }
-
-  /** Disables a category if it is currently registered and enabled. */
-  disableCategory(id: string): void {
-    this.settingsController.disableCategory(id);
-  }
-
-  /** Re-enables a previously disabled category. */
-  enableCategory(id: string): void {
-    this.settingsController.enableCategory(id);
-  }
-
-  /** Returns a copy of the persisted disabled-category ids. */
-  getDisabledPalettes(): string[] {
-    return this.settingsController.getDisabledPalettes();
-  }
-
-  /** Replaces the persisted visible-category order. */
-  setCategoryOrder(order: string[]): void {
-    this.settingsController.setCategoryOrder(order);
-  }
-
-  /** Returns a copy of the persisted category order. */
-  getCategoryOrder(): string[] {
-    return this.settingsController.getCategoryOrder();
+  /** Toggles the enabled state of a category if it is currently registered. */
+  toggleCategory(id: string, enable: boolean): this {
+    if (enable && !this.isCategoryEnabled(id)) {
+      this.settings.disabledPalettes.val = [
+        ...this.settings.disabledPalettes.val.filter(disabledId => disabledId !== id),
+      ];
+    } else if (!enable && this.isCategoryEnabled(id)) {
+      this.settings.disabledPalettes.val = [...this.settings.disabledPalettes.val, id];
+    }
+    return this;
   }
 
   /** Returns the live search input element if the palette has mounted. */
@@ -608,8 +618,8 @@ export class CommandPalette extends View<CommandPaletteState> {
   }
 
   private get allPalettes(): LoadableCommandCategory[] {
-    return [...this.registeredPalettes.val, ...this.registeredHiddenPalettes.val].filter(
-      p => !this.settingsController.isCategoryDisabled(p.id),
+    return [...this.registeredPalettes.val, ...this.registeredHiddenPalettes.val].filter(p =>
+      this.isCategoryEnabled(p.id),
     );
   }
 
@@ -741,7 +751,7 @@ export class CommandPalette extends View<CommandPaletteState> {
             [
               this.selectedIndex.val === index ? "command-item selected" : "command-item",
               isExtra ? "extras-item" : "",
-              typeof item.className === "function" ? item.className() : (item.className ?? ""),
+              (typeof item.className === "function" ? item.className() : item.className) ?? "",
             ]
               .filter(Boolean)
               .join(" "),
@@ -1072,7 +1082,7 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
 
   /** Renders a category entry that jumps to the selected palette. */
   renderItem(item: LoadableCommandCategory): CommandItem {
-    const disabled = this.palette.isCategoryDisabled(item.id);
+    const enabled = this.palette.isCategoryEnabled(item.id);
 
     return {
       title: item.name,
@@ -1080,10 +1090,10 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
       className: () => (this.state.topCategory.val === item.id ? "active-category" : ""),
       click: () => ((this.state.topCategory.val = item.id), false),
       extras: toggle({
-        checked: !disabled,
+        checked: enabled,
         onclick: (e: Event, state) => {
           e.stopPropagation();
-          void (state.val ? this.palette.enableCategory(item.id) : this.palette.disableCategory(item.id));
+          this.palette.toggleCategory(item.id, state.val);
         },
       }),
     };

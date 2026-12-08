@@ -60,7 +60,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
         },
       ];
 
-      if (!this.plugin.settings.aiApiKey) {
+      if (!this.plugin.settings.aiApiKey.val) {
         items.push({
           title: "No OpenAI API key set",
           description: "OpenAI embeddings need a key. Ollama fallback is used if local server is available.",
@@ -179,7 +179,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
 
     const result = await this.runAsyncLatest(
       async signal => {
-        const isReady = await this.dbService.initialize(this.plugin.settings.aiApiKey);
+        const isReady = await this.dbService.initialize(this.plugin.settings.aiApiKey.val);
         if (!isReady) {
           throw new Error(this.dbService.errorMessage || "Embedding database failed to initialize");
         }
@@ -229,14 +229,14 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     if (this.dbService.sourceProvider === "ollama") {
       return this.embedQueryOllama(query, this.dbService.sourceModel || "nomic-embed-text", signal);
     }
-    if (this.plugin.settings.aiApiKey) {
+    if (this.plugin.settings.aiApiKey.val) {
       return this.embedQueryOpenAI(query, "text-embedding-3-small", signal);
     }
     return this.embedQueryOllama(query, "nomic-embed-text", signal);
   }
 
   private async embedQueryOpenAI(query: string, model: string, signal: AbortSignal): Promise<number[]> {
-    if (!this.plugin.settings.aiApiKey) {
+    if (!this.plugin.settings.aiApiKey.val) {
       throw new Error("This embedding index expects OpenAI-compatible embeddings, but no API key is set.");
     }
     const endpoint = this.plugin.chat.endpoint;
@@ -247,7 +247,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     const response = await fetch(`${baseUrl}/embeddings`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${this.plugin.settings.aiApiKey}`,
+        Authorization: `Bearer ${this.plugin.settings.aiApiKey.val}`,
         "content-type": "application/json",
       },
       body: JSON.stringify({

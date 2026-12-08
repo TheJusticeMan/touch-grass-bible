@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { afterEach, describe, expect, test, vi } from "vitest";
 import van from "vanjs-core";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { App } from "./App";
 import {
   CommandCategory,
   CommandPalette,
@@ -9,9 +10,8 @@ import {
   type CommandPaletteState,
 } from "./CommandPalette";
 import { Platform } from "./Platform";
+import type { stateMapping } from "./reactive";
 import { Workspace } from "./Workspace";
-import type { App } from "./App";
-import type { stateMapping } from "./Workspace";
 import type { PanelContainerSerialized } from "./Workspace/Types";
 
 const MINIMAL_LAYOUT: PanelContainerSerialized = {

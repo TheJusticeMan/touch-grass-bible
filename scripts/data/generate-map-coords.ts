@@ -21,8 +21,8 @@
  */
 
 import { readFileSync, writeFileSync } from "fs";
-import { UMAP } from "umap-js";
 import { kmeans } from "ml-kmeans";
+import { UMAP } from "umap-js";
 import type { DataBibleChapter, DataBibleTranslationFile, DataMapPoint } from "../../src/models/DataTypes";
 
 type BibleData = DataBibleTranslationFile;

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable security/detect-non-literal-fs-filename */
+import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
 
 const platform = process.argv[2];
 if (!platform || !["android", "ios"].includes(platform)) {

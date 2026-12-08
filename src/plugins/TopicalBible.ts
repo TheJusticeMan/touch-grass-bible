@@ -2,7 +2,7 @@ import {
   CommandCategory,
   CommandItem,
   CommandPaletteState,
-  MenuVan,
+  menu,
   stateMapping,
   van,
 } from "@touchgrass/framework";
@@ -46,18 +46,17 @@ export default class TopicalBiblePlugin extends Plugin {
       icon: GitCompare,
       isAvailable: verseInfo => this.topics.getTopicsFromVerse(verseInfo.verse).length > 0,
       onTrigger: verseInfo => {
-        const menu = new MenuVan();
         const topicList = this.topics.getTopicsFromVerse(verseInfo.verse);
-        topicList.forEach(topic => {
-          menu.addItem({
+        menu(
+          verseInfo.event,
+          topicList.map(topic => ({
             label: topic.toTitleCase(),
             action: () => {
               this.topic.val = topic;
               this.app.commandPalette.open({ topCategory: TopicListCategoryID });
             },
-          });
-        });
-        menu.showAtMouseEvent(verseInfo.event);
+          })),
+        );
       },
     });
   }

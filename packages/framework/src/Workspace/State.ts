@@ -1,4 +1,6 @@
+import { IconNode } from "lucide";
 import van, { State } from "vanjs-core";
+import { fromReactive, reactive, stateMapping } from "../reactive";
 import {
   LayoutDirection,
   Panel,
@@ -6,10 +8,8 @@ import {
   PanelContainerSerialized,
   PanelSerialized,
   SplitIntent,
-  stateMapping,
   ViewContainer,
 } from "./Types";
-import { IconNode } from "lucide";
 
 const { div } = van.tags;
 
@@ -46,9 +46,7 @@ export class viewStateController<T extends Record<string, unknown>> {
   history: { state: T; atomStates: Map<State<unknown>, unknown> }[] = [];
 
   constructor(initialState: T) {
-    this._state = Object.fromEntries(
-      Object.entries(initialState).map(([key, value]) => [key, van.state(value)]),
-    ) as stateMapping<T>;
+    this._state = reactive(initialState);
   }
 
   updateViewState(newState: Partial<T>, save = true): this {
@@ -66,13 +64,9 @@ export class viewStateController<T extends Record<string, unknown>> {
   }
 
   saveState() {
-    const snapshot = {} as T;
-    for (const key in this._state) {
-      snapshot[key] = this._state[key].val;
-    }
     const atomStates = new Map<State<unknown>, unknown>();
     this.atoms.forEach(atom => atomStates.set(atom, atom.val));
-    this.history.push({ state: snapshot, atomStates });
+    this.history.push({ state: fromReactive(this._state), atomStates });
     return this;
   }
 
@@ -160,7 +154,12 @@ export abstract class View<T extends Record<string, unknown> = {}> extends viewS
   private _el?: HTMLElement | undefined;
 
   public get el(): HTMLElement {
-    return this._el || (this._el = this.create());
+    return (
+      this._el ||
+      ((this._el = this.create()),
+      this._el.addEventListener("scroll", () => (this.lastScrollPosition = this._el!.scrollTop)),
+      this._el)
+    );
   }
 
   public get isCreated(): boolean {
@@ -174,6 +173,8 @@ export abstract class View<T extends Record<string, unknown> = {}> extends viewS
     this.title = van.state(initialTitle);
     this.icon = van.state(initialIcon);
   }
+
+  private lastScrollPosition: number = -1;
 
   abstract create(): HTMLElement;
 
@@ -195,6 +196,12 @@ export abstract class View<T extends Record<string, unknown> = {}> extends viewS
 
   onCleanup(callback: () => void): void {
     this.cleanupCallbacks.push(callback);
+  }
+
+  restoreScrollPosition(): void {
+    if (this._el)
+      if (this.lastScrollPosition === -1) this.lastScrollPosition = this._el.scrollTop;
+      else if (this._el.scrollTop === 0) this._el.scrollTop = this.lastScrollPosition;
   }
 }
 /* eslint-enable @typescript-eslint/no-empty-object-type */
@@ -297,7 +304,8 @@ export class LayoutController {
         (this.activePanel.val = this.computeActivePanel())
       ),
     );
-    /* van.derive(() => console.log("Active view changed:", this.activeView.val)); */
+
+    van.derive(() => (this.activeView.val, setTimeout(() => this.activeView.val?.restoreScrollPosition?.())));
   }
 
   serializePanel(panel: Panel): PanelSerialized {
@@ -733,6 +741,7 @@ export class LayoutController {
     targetIndex: number,
     splitIntent: SplitIntent | null,
   ): Promise<void> {
+    const scrollPosition = view.val.el?.scrollTop ?? -1;
     const updatedSourceChildren = source.children.val.filter(v => v !== view);
     source.children.val = updatedSourceChildren;
 
@@ -751,6 +760,8 @@ export class LayoutController {
     }
 
     await this.sanitizePanel();
+    if (scrollPosition >= 0) view.val.el.scrollTop = scrollPosition;
+
     await this.focusActiveView();
   }
 

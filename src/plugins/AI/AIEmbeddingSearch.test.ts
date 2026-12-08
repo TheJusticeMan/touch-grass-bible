@@ -1,10 +1,9 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
-import van from "vanjs-core";
-import type { CommandPaletteState } from "@touchgrass/framework";
-import type { stateMapping } from "@touchgrass/framework";
+import type { CommandPaletteState, stateMapping } from "@touchgrass/framework";
 import { VerseRef } from "src/models/VerseRef";
-import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
+import van from "vanjs-core";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type AIPlugin from "./AI";
+import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
 import type { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
 
 function makeState(): stateMapping<CommandPaletteState> {

@@ -1,5 +1,5 @@
-import { VerseRef } from "../models/VerseRef";
 import type { Tool } from "../core/ToolsAPI";
+import { VerseRef } from "../models/VerseRef";
 import type { TranslationToolsContext } from "./toolContexts";
 import { resolveAvailableTranslation } from "./toolUtils";
 

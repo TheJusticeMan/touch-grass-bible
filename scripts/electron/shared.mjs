@@ -1,8 +1,8 @@
 #!/usr/bin/env node
+import { buildSync } from "esbuild";
+import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
-import { buildSync } from "esbuild";
 
 const root = process.cwd();
 const distDir = join(root, "dist");

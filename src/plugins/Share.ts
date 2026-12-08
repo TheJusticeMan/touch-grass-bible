@@ -1,7 +1,7 @@
+import { menu } from "@touchgrass/framework";
 import { Share2 } from "lucide";
-import Plugin from "../core/Plugin";
-import { MenuVan } from "@touchgrass/framework";
 import { VerseRef } from "src/models/VerseRef";
+import Plugin from "../core/Plugin";
 
 /**
  * Adds contextual sharing actions for the currently selected verse.
@@ -25,27 +25,25 @@ export default class SharePlugin extends Plugin {
       description: "Copy a link to this verse to your clipboard.",
       icon: Share2,
       onTrigger: verseInfo => {
-        const menu = new MenuVan();
         const verse = verseInfo.verse;
-        [
-          { name: "YouVersion", url: verse.YouVersionURL },
-          { name: "Blue Letter Bible", url: verse.blbURL },
-          { name: "Bible Gateway", url: verse.gatewayURL },
-        ].forEach(link =>
-          menu.addItem({
+        menu(verseInfo.event, [
+          ...[
+            { name: "YouVersion", url: verse.YouVersionURL },
+            { name: "Blue Letter Bible", url: verse.blbURL },
+            { name: "Bible Gateway", url: verse.gatewayURL },
+          ].map(link => ({
             label: `Open in ${link.name}`,
             action: () => window.open(link.url, "_blank"),
-          }),
-        );
-        menu.addItem({
-          label: "Copy verse text to clipboard",
-          action: () => {
-            navigator.clipboard.writeText(
-              `${verse.text(VerseRef.defaultTranslation)} (${verse.toString()} ${VerseRef.defaultTranslation})`,
-            );
+          })),
+          {
+            label: "Copy verse text to clipboard",
+            action: () => {
+              navigator.clipboard.writeText(
+                `${verse.text(VerseRef.defaultTranslation)} (${verse.toString()} ${VerseRef.defaultTranslation})`,
+              );
+            },
           },
-        });
-        menu.showAtMouseEvent(verseInfo.event);
+        ]);
       },
     });
   }

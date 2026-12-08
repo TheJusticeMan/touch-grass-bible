@@ -1,12 +1,21 @@
-import { highlight, MarkdownEditor, MenuVan, renderIcon, State, van, View } from "@touchgrass/framework";
-import apocalypseThrottle from "apocalypse-throttle";
+import {
+  highlight,
+  MarkdownEditor,
+  menu,
+  mergeReactive,
+  reactive,
+  renderIcon,
+  State,
+  van,
+  View,
+} from "@touchgrass/framework";
 import { Bookmark, ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide";
 import { OSIS, VerseRef } from "src/models/VerseRef";
 import { VerseHighlightPatterns } from "src/ui/VerseScreen";
 import Plugin from "../../core/Plugin";
+import { KnowledgeBaseCategoryID, KnowledgeBaseVerseListCategoryID } from "../categoryIDs";
 import "./KnowledgeBase.css";
 import { TopicLabels, VerseListCategory } from "./KnowledgeBaseCategorys";
-import { KnowledgeBaseCategoryID, KnowledgeBaseVerseListCategoryID } from "../categoryIDs";
 
 const { div, button, input, span, hr } = van.tags;
 
@@ -26,9 +35,9 @@ type SerializedTopic = {
   children: number[]; // Child topic IDs
 };
 
-interface KnowledgeBasePluginSettings {
+type KnowledgeBasePluginSettings = {
   topics: SerializedTopic[];
-}
+};
 
 const defaultKnowledgeBaseSettings: KnowledgeBasePluginSettings = {
   topics: [
@@ -64,7 +73,7 @@ const defaultKnowledgeBaseSettings: KnowledgeBasePluginSettings = {
 export default class KnowledgeBasePlugin extends Plugin {
   topics = van.state<Topic[]>([]);
   realTopics = van.derive(() => this.topics.val.filter(q => q.title.val || q.content.val));
-  settings: KnowledgeBasePluginSettings = defaultKnowledgeBaseSettings;
+  settings = reactive(defaultKnowledgeBaseSettings);
 
   readonly currentTopic: State<Topic> = van.state({
     id: -1,
@@ -76,10 +85,13 @@ export default class KnowledgeBasePlugin extends Plugin {
 
   async onload(): Promise<void> {
     // Load topics from storage
-    this.settings = await this.loadSettings(defaultKnowledgeBaseSettings);
-    this.topics = van.state(this.settings.topics.map(q => this.deserializeTopic(q)));
+    mergeReactive(this.settings, await this.loadSettings(defaultKnowledgeBaseSettings));
+    this.topics = van.state(this.settings.topics.val.map(q => this.deserializeTopic(q)));
     this.realTopics = van.derive(() => this.topics.val.filter(q => q.title.val || q.content.val));
-    van.derive(() => this.saveTopics(this.serializeTopics()));
+
+    van.derive(() => (this.settings.topics.val = this.serializeTopics()));
+    this.reactiveThrottleSaveSettings(this.settings);
+
     this.registerView("knowledge-base-index", () => new IndexView(this));
     this.registerView("knowledge-base-topic", () => new TopicView(this));
     this.registerPalette(KnowledgeBaseCategoryID, args => new TopicLabels(args.state, this));
@@ -267,10 +279,10 @@ export default class KnowledgeBasePlugin extends Plugin {
     return topic;
   }
 
-  serializeTopics(topics: Topic[] = this.realTopics.val): SerializedTopic[] {
-    const realTopicIds = new Set(topics.map(topic => topic.id));
+  serializeTopics(): SerializedTopic[] {
+    const realTopicIds = new Set(this.realTopics.val.map(topic => topic.id));
 
-    return topics.map(topic => ({
+    return this.realTopics.val.map(topic => ({
       id: topic.id,
       title: topic.title.val,
       content: topic.content.val,
@@ -311,8 +323,6 @@ export default class KnowledgeBasePlugin extends Plugin {
       children: van.state(children),
     };
   }
-
-  saveTopics = apocalypseThrottle((topics: SerializedTopic[]) => this.saveSettings({ topics }), 1000);
 }
 
 /**
@@ -384,7 +394,7 @@ class IndexView extends View {
                 onclick: () => this.plugin.openView({ topic: q.id }),
                 oncontextmenu: (e: MouseEvent) => {
                   e.preventDefault();
-                  new MenuVan([
+                  menu(e, [
                     {
                       label: "Edit Topic",
                       icon: Pencil,
@@ -406,7 +416,7 @@ class IndexView extends View {
                       action: () =>
                         (this.plugin.topics.val = this.plugin.topics.val.filter(quest => quest !== q)),
                     },
-                  ]).showAtMouseEvent(e);
+                  ]);
                 },
               },
               span({ class: "topic-label" }, q.title),
@@ -564,16 +574,15 @@ class TopicView extends View<{ id: number }> {
             span(
               {
                 class: "icon-button",
-                onclick: (event: MouseEvent) => {
-                  new MenuVan([
+                onclick: (event: MouseEvent) =>
+                  menu(event, [
                     ...this.plugin.realTopics.val
                       .filter(q => q.title.val)
                       .map(q => ({
-                        title: q.title.val,
-                        onClick: () => {
-                          if (!this.cTopic.val.children.val.includes(q.id)) {
+                        label: q.title.val,
+                        action: () => {
+                          if (!this.cTopic.val.children.val.includes(q.id))
                             this.cTopic.val.children.val = [...this.cTopic.val.children.val, q.id];
-                          }
                         },
                       })),
                     {
@@ -581,12 +590,10 @@ class TopicView extends View<{ id: number }> {
                       action: () => {
                         const newId = this.plugin.genID();
                         this.cTopic.val.children.val = [...this.cTopic.val.children.val, newId];
-
                         this.state.id.val = newId;
                       },
                     },
-                  ]).showAtMouseEvent(event);
-                },
+                  ]),
               },
               renderIcon(Plus),
             ),

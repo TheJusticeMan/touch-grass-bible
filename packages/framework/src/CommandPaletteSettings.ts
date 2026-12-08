@@ -15,10 +15,10 @@ export const DEFAULT_CATEGORY_ORDER: string[] = [
 
 export const COMMAND_PALETTE_CONFIG_NAME = "command-palette";
 
-export interface CommandPaletteSettings {
+export type CommandPaletteSettings = {
   categoryOrder: string[];
   disabledPalettes: string[];
-}
+};
 
 export const DEFAULT_COMMAND_PALETTE_SETTINGS: CommandPaletteSettings = {
   categoryOrder: DEFAULT_CATEGORY_ORDER,

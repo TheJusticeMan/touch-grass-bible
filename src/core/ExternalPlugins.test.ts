@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
-import { ExternalPlugins } from "./ExternalPlugins";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { HOST_MODULE_ID } from "./ExternalHostApi";
+import { ExternalPlugins } from "./ExternalPlugins";
 import Plugin from "./Plugin";
 
 // ---------------------------------------------------------------------------

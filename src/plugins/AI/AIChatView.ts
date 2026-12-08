@@ -1,6 +1,6 @@
 import { Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
-import { MarkdownEditor, MenuVan, View, renderIcon, van } from "@touchgrass/framework";
+import { MarkdownEditor, View, menu, renderIcon, van } from "@touchgrass/framework";
 import { Plus, Send, Square } from "lucide";
 import { AICategoryID } from "../categoryIDs";
 import type AIPlugin from "./AI";
@@ -96,12 +96,12 @@ export class AIChatView extends View {
             {
               type: "button",
               onclick: (e: MouseEvent) =>
-                new MenuVan([
+                menu(e, [
                   {
                     label: `Append ${this.plugin.app.verseState.val.toString()} (${this.plugin.app.translationState.val})`,
                     action: () => this.appendSelectedVerse(),
                   },
-                ]).showAtMouseEvent(e),
+                ]),
             },
             renderIcon(Plus),
           ),
@@ -109,7 +109,7 @@ export class AIChatView extends View {
             { class: "ai-chat-send-actions" },
             span(
               { onclick: () => this.plugin.app.settingsUI.openPage("ai") },
-              () => this.plugin.settings.aiModel,
+              () => this.plugin.settings.aiModel.val,
             ),
             button(
               {
@@ -223,7 +223,7 @@ export class AIChatView extends View {
     const content = this.draft.val.trim();
     if (!content || this.isSending.val) return;
 
-    if (!this.plugin.settings.aiApiKey) {
+    if (!this.plugin.settings.aiApiKey.val) {
       this.error.val = "Set an AI API key before sending a message.";
       this.status.val = "AI setup required";
       this.plugin.app.commandPalette.open({ topCategory: AICategoryID });
@@ -233,8 +233,8 @@ export class AIChatView extends View {
     this.error.val = "";
     this.status.val = "Thinking...";
     this.isSending.val = true;
-    this.plugin.chat.apiKey = this.plugin.settings.aiApiKey;
-    this.plugin.chat.endpoint = this.plugin.settings.aiEndpoint;
+    this.plugin.chat.apiKey = this.plugin.settings.aiApiKey.val;
+    this.plugin.chat.endpoint = this.plugin.settings.aiEndpoint.val;
 
     const previousMessages = this.messages.val;
     const userMessage: ChatViewMessage = { role: "user", content };
@@ -265,7 +265,7 @@ export class AIChatView extends View {
     try {
       const response = await this.plugin.chat.request(
         {
-          model: this.plugin.settings.aiModel,
+          model: this.plugin.settings.aiModel.val,
           messages: requestMessages,
           max_completion_tokens: 2000,
           stream: true,
@@ -319,7 +319,7 @@ export class AIChatView extends View {
       if (generation !== this.requestGeneration) return;
       const aborted =
         controller.signal.aborted || (requestError instanceof Error && requestError.name === "AbortError");
-      const message = readableRequestError(requestError, this.plugin.settings.aiApiKey);
+      const message = readableRequestError(requestError, this.plugin.settings.aiApiKey.val);
       if (aborted) {
         this.status.val = "Response stopped";
       } else {
@@ -391,7 +391,7 @@ export class AIChatView extends View {
       content: this.draft,
       readOnly: this.isSending,
       extensions: [
-        placeholder("Ask a question about Scripture. Enter to send; Shift+Enter for a new line."),
+        placeholder("Ask a question about Scripture."),
         EditorView.contentAttributes.of({ "aria-label": "Message the Bible study assistant" }),
         Prec.highest(keymap.of([{ key: "Shift-Enter", run: () => (void this.sendMessage(), true) }])),
       ],

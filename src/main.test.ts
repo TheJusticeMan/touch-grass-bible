@@ -1,27 +1,10 @@
-import { describe, test, expect } from "vitest";
 import type { PanelSerialized, ViewContainerSerialized } from "@touchgrass/framework";
+import { describe, expect, test } from "vitest";
 
 // deepMerge is not exported from main.ts - test via TGAppSettings behavior
 // We test the observable behavior: settings loaded with missing nested keys
 // should receive defaults for the missing keys.
-import { DEFAULT_SETTINGS } from "./config/TGAppSettings";
 import { createDefaultWorkspaceLayout } from "./defaultWorkspaceLayout.ts";
-
-describe("deepMerge (via loadsettings behavior)", () => {
-  test("DEFAULT_SETTINGS has expected schemaVersion", () => {
-    expect(DEFAULT_SETTINGS.schemaVersion).toBe(1);
-  });
-
-  test("DEFAULT_SETTINGS style has all required keys", () => {
-    expect(DEFAULT_SETTINGS.style).toEqual({
-      Foreground: expect.any(String),
-      Background: expect.any(String),
-      EnhanceSpacing: expect.any(Boolean),
-      Font: expect.any(String),
-      fontSize: expect.any(Number),
-    });
-  });
-});
 
 // Test the deepMerge logic indirectly by implementing it here
 // (mirrors the implementation in main.ts)

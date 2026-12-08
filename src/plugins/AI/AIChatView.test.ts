@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import van from "vanjs-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type AIPlugin from "./AI";
 import type { ChatRequestOptions, ChatResponse, StreamCallback } from "./AIChat";
@@ -29,10 +30,10 @@ function makeChatPlugin(
 ) {
   return {
     settings: {
-      aiApiKey: "test-key",
-      aiEndpoint: "https://example.test/v1/chat/completions",
-      aiModel: "test-model",
-      aiTrustedTools: [],
+      aiApiKey: van.state("test-key"),
+      aiEndpoint: van.state("https://example.test/v1/chat/completions"),
+      aiModel: van.state("test-model"),
+      aiTrustedTools: van.state([]),
     },
     chat: {
       apiKey: "",
@@ -258,7 +259,7 @@ describe("AIChatView", () => {
   it("routes an unconfigured user to AI settings instead of sending", async () => {
     const request = vi.fn(async () => ({ role: "assistant" as const, content: "unused" }));
     const plugin = makeChatPlugin(request);
-    plugin.settings.aiApiKey = "";
+    plugin.settings.aiApiKey.val = "";
     const view = new AIChatView(plugin);
     mountedViews.push(view);
     document.body.append(view.el);

@@ -1,7 +1,8 @@
 import info from "@build-info";
+import { mergeReactive } from "@touchgrass/framework";
 import { MAX_BASE_FONT_SIZE, MIN_BASE_FONT_SIZE } from "src/ui/pinchZoom";
 import van from "vanjs-core";
-import { DEFAULT_SETTINGS } from "../config/TGAppSettings";
+import { DEFAULT_SETTINGS, TGAppSettings } from "../config/TGAppSettings";
 import Plugin from "../core/Plugin";
 
 /**
@@ -21,12 +22,6 @@ export default class SettingsPlugin extends Plugin {
    * Registers appearance, plugin, external-plugin, and extra settings pages.
    */
   async onload(): Promise<void> {
-    const fontsize = van.state(DEFAULT_SETTINGS.style.fontSize);
-    van.derive(() => {
-      const value = fontsize.val;
-      DEFAULT_SETTINGS.style.fontSize = value;
-      this.app.setFontSize(value, true);
-    });
     this.registerSettingPage({
       id: "appearance",
       label: "Appearance",
@@ -36,7 +31,7 @@ export default class SettingsPlugin extends Plugin {
           kind: "setting",
           label: "Font size",
           type: "range",
-          value: fontsize,
+          value: this.app.settings.fontSize,
           min: MIN_BASE_FONT_SIZE,
           max: MAX_BASE_FONT_SIZE,
         },
@@ -52,10 +47,13 @@ export default class SettingsPlugin extends Plugin {
           void this.app.plugins.children.val,
           Array.from(this.app.plugins.plugins.values()).map(({ manifest }) => {
             const reactive = van.state(this.app.plugins.isEnabled(manifest.id));
-            van.derive(() => {
-              const value = reactive.val;
-              setTimeout(() => this.app.plugins.toggle(manifest.id, value));
-            });
+            van.derive(() =>
+              setTimeout(
+                () =>
+                  this.app.plugins.isEnabled(manifest.id) !== reactive.val &&
+                  this.app.plugins.toggle(manifest.id, reactive.val),
+              ),
+            );
             return {
               kind: "setting",
               label: manifest.name,
@@ -137,13 +135,6 @@ export default class SettingsPlugin extends Plugin {
       });
     }
 
-    const debugConsole = van.state(false);
-    van.derive(() => {
-      this.app.console.enabled = debugConsole.val;
-      this.app.settings.enableLogging = debugConsole.val;
-      this.app.settingsStore.save();
-    });
-
     this.registerSettingPage({
       id: "extra",
       label: "Extra",
@@ -154,14 +145,13 @@ export default class SettingsPlugin extends Plugin {
           label: "Debug console",
           description: "Toggle the in-app debug console",
           type: "boolean",
-          value: debugConsole,
+          value: this.app.settings.enableLogging,
         },
         {
           kind: "action",
           label: "Download settings",
           description: "Export the current app settings",
           click: () => {
-            this.app.settingsStore.save();
             this.app.files.downloadFile("TouchGrassBibleSettings.json", this.app.settings);
             return false;
           },
@@ -174,8 +164,7 @@ export default class SettingsPlugin extends Plugin {
             this.app.files.uploadFile(
               ".json",
               newSettings => {
-                this.app.settings = Object.assign({}, DEFAULT_SETTINGS, newSettings as object);
-                this.app.settingsStore.save();
+                mergeReactive(this.app.settings, newSettings as Partial<TGAppSettings>);
               },
               error => this.app.console.error("Failed to parse settings file:", error),
               message => this.app.console.warn(message),
@@ -191,8 +180,7 @@ export default class SettingsPlugin extends Plugin {
               "Are you sure you want to delete all your data including bookmarks?",
             );
             if (!confirmed) return;
-            this.app.settings = { ...DEFAULT_SETTINGS };
-            this.app.settingsStore.save();
+            mergeReactive(this.app.settings, DEFAULT_SETTINGS);
           },
         },
         {

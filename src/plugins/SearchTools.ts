@@ -1,5 +1,5 @@
-import type { bibleData } from "../models/VerseRef";
 import type { Tool } from "../core/ToolsAPI";
+import type { bibleData } from "../models/VerseRef";
 import type { LoadedStudyTranslation, TranslationToolsContext } from "./toolContexts";
 import { resolveAvailableTranslation } from "./toolUtils";
 

@@ -9,13 +9,16 @@
  * Provides utility methods for common vector operations like
  * addition, subtraction, distance calculation, and dampening.
  */
-
 export class Offset {
   x: number;
   y: number;
+  static zero: Offset = new Offset(0, 0);
   constructor(x: number, y: number) {
     this.x = x;
     this.y = y;
+  }
+  equals(other: Offset) {
+    return this.x === other.x && this.y === other.y;
   }
   add(other: Offset) {
     return new Offset(this.x + other.x, this.y + other.y);

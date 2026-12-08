@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it } from "vitest";
 import van from "vanjs-core";
+import { describe, expect, it } from "vitest";
 import type { CommandItem, CommandPaletteState } from "./CommandPalette";
 import { SettingRootPageList, type RootSettingPage } from "./SettingPage";
-import type { stateMapping } from "./Workspace";
+import type { stateMapping } from "./reactive";
 
 function makeState(): stateMapping<CommandPaletteState> {
   return {

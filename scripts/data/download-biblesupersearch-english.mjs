@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /* eslint-disable security/detect-non-literal-fs-filename */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { get, request } from "node:https";
+import { join, resolve } from "node:path";
 
 const LIST_URL = "https://api.biblesupersearch.com/api/bibles";
 const DOWNLOAD_URL = "https://api.biblesupersearch.com/api/download";

@@ -18,13 +18,6 @@ export interface GestureCommand {
 }
 
 /**
- * Helper function to set CSS properties on an element.
- */
-function setCssProps(el: HTMLElement, props: Record<string, string>): void {
-  Object.assign(el.style, props);
-}
-
-/**
  * Handles gesture recognition and command execution for drawn gestures.
  *
  * Captures mouse/touch drag events on an element and analyzes the drawn
@@ -42,103 +35,181 @@ function setCssProps(el: HTMLElement, props: Record<string, string>): void {
  * 4. Matches if difference is below threshold
  * 5. Executes associated command or triggers unknown gesture callback
  */
-export class GestureHandler {
-  private start: Offset = new Offset(0, 0);
-  private last: Offset = new Offset(0, 0);
-  private line: Offset[] = [];
 
-  constructor(
-    private element: HTMLElement,
-    private gestureCommands: GestureCommand[],
-    private onUnknown: (line: Offset[], gestureCommand: GestureCommand | null) => void,
-    private onMatch: (gestureCommand: GestureCommand) => void = () => {},
-    private dryRun: boolean = false,
-  ) {
-    this.element.addEventListener("touchstart", this.startDrag);
-    this.element.addEventListener("mousedown", this.startDrag);
+function drawTempline(start: Offset, end: Offset, lifeTime = 1000): void {
+  const delta = end.subtract(start);
+  const length = Math.sqrt(delta.x * delta.x + delta.y * delta.y);
+  const angle = Math.atan2(delta.y, delta.x) * (180 / Math.PI);
+
+  const line = div({
+    class: "mobile-fab-dragline",
+    style: `width: ${length}px; height: 8px; transform: rotate(${angle}deg); left: ${start.x}px; top: ${start.y}px; transition: opacity ${lifeTime}ms, height ${lifeTime}ms;`,
+  });
+  document.body.appendChild(line);
+  requestAnimationFrame(() => requestAnimationFrame(() => line.classList.add("is-fading")));
+  setTimeout(() => line.remove(), lifeTime);
+}
+function normalizeLine(line: Offset[]): Offset[] {
+  if (line.length === 0) return [];
+  const start = line[0];
+  const translated = line.map(p => p.subtract(start));
+  return resample(translated, 40);
+}
+
+function getLength(line: Offset[]): number {
+  let length = 0;
+  for (let i = 0; i < line.length - 1; i++) {
+    length += line[i].distanceTo(line[i + 1]);
+  }
+  return length;
+}
+
+function resample(line: Offset[], n: number): Offset[] {
+  if (line.length === 0) return [];
+  if (line.length === 1) {
+    return Array.from({ length: n }, () => new Offset(line[0].x, line[0].y));
   }
 
-  destroy() {
-    this.element.removeEventListener("touchstart", this.startDrag);
-    this.element.removeEventListener("mousedown", this.startDrag);
+  const totalLength = getLength(line);
+
+  if (totalLength === 0) {
+    return Array.from({ length: n }, () => new Offset(line[0].x, line[0].y));
   }
 
-  startDrag = (e: MouseEvent | TouchEvent): void => {
-    if (e instanceof MouseEvent) {
-      this.start = new Offset(e.clientX, e.clientY);
-      document.addEventListener("mousemove", this.onDrag);
-      document.addEventListener("mouseup", this.endDrag);
-    } else if (e.touches && e.touches.length > 0) {
-      this.start = new Offset(e.touches[0].clientX, e.touches[0].clientY);
-      document.addEventListener("touchmove", this.onDrag);
-      document.addEventListener("touchend", this.endDrag);
-    }
-    this.last = this.start;
-    this.line = [this.start];
-  };
+  const interval = totalLength / (n - 1);
+  const newLine: Offset[] = [line[0]];
+  let currentDist = 0;
+  let currentPointIndex = 0;
 
-  onDrag = (e: MouseEvent | TouchEvent): void => {
-    e.stopPropagation();
-    let client: Offset;
-    if (e instanceof MouseEvent) {
-      client = new Offset(e.clientX, e.clientY);
-    } else if (e.touches && e.touches.length > 0) {
-      client = new Offset(e.touches[0].clientX, e.touches[0].clientY);
-    } else {
-      return;
-    }
-    const d = client.subtract(this.start).applyDampening(0.5);
-    GestureHandler.drawTempline(this.last, client, 1000);
-    this.last = client;
-    this.line.push(client);
-    setCssProps(this.element, { translate: `${d.x}px ${d.y}px` });
-  };
+  for (let i = 1; i < n; i++) {
+    const targetDist = i * interval;
+    while (currentPointIndex < line.length - 1) {
+      const p1 = line[currentPointIndex];
+      const p2 = line[currentPointIndex + 1];
+      const dist = p1.distanceTo(p2);
 
-  endDrag = (): void => {
-    setCssProps(this.element, { translate: "0px 0px" });
-
-    document.removeEventListener("mousemove", this.onDrag);
-    document.removeEventListener("mouseup", this.endDrag);
-    document.removeEventListener("touchmove", this.onDrag);
-    document.removeEventListener("touchend", this.endDrag);
-
-    this.detectGesture();
-  };
-
-  static drawTempline(start: Offset, end: Offset, lifeTime = 1000): void {
-    const delta = end.subtract(start);
-    const length = Math.sqrt(delta.x * delta.x + delta.y * delta.y);
-    const angle = Math.atan2(delta.y, delta.x) * (180 / Math.PI);
-
-    const line = div({
-      class: "mobile-fab-dragline",
-      style: `width: ${length}px; height: 8px; transform: rotate(${angle}deg); left: ${start.x}px; top: ${start.y}px; transition: opacity ${lifeTime}ms, height ${lifeTime}ms;`,
-    });
-    document.body.appendChild(line);
-    requestAnimationFrame(() => requestAnimationFrame(() => line.classList.add("is-fading")));
-    setTimeout(() => line.remove(), lifeTime);
-  }
-
-  drawGesture(line: Offset[]): void {
-    // start in the middle of the FAB
-    const start = new Offset(
-      this.element.getBoundingClientRect().left + this.element.getBoundingClientRect().width / 2,
-      this.element.getBoundingClientRect().top + this.element.getBoundingClientRect().height / 2,
-    );
-    for (let i = 0; i < line.length - 1; i++) {
-      GestureHandler.drawTempline(line[i].add(start), line[i + 1].add(start), 3000);
+      if (currentDist + dist >= targetDist) {
+        const t = (targetDist - currentDist) / dist;
+        const x = p1.x + (p2.x - p1.x) * t;
+        const y = p1.y + (p2.y - p1.y) * t;
+        newLine.push(new Offset(x, y));
+        break;
+      }
+      currentDist += dist;
+      currentPointIndex++;
     }
   }
+  while (newLine.length < n) {
+    newLine.push(line[line.length - 1]);
+  }
+  return newLine;
+}
 
-  findGesture(line: Offset[]): GestureCommand | null {
-    const normalizedInput = GestureHandler.normalizeLine(line);
+/**
+ * Builds a lucide-compatible icon node from a saved gesture path.
+ *
+ * @param gesture - GestureCommand object containing the gesture path
+ * @returns IconNode used by UI components.
+ */
+export function getGestureIcon(gesture: GestureCommand): IconNode {
+  const parsedPath = JSON.parse(gesture.gesturePath) as number[][];
+
+  if (parsedPath.length < 2) return HelpCircle;
+
+  // Normalize and center the path in a 100x100 icon viewport.
+  const size = 100;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  parsedPath.forEach(([x, y]) => {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  });
+
+  const width = maxX - minX || 1;
+  const height = maxY - minY || 1;
+  const scale = Math.min((size * 0.7) / width, (size * 0.7) / height);
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+
+  const norm = parsedPath.map(([x, y]) => {
+    const nx = (x - centerX) * scale + size / 2;
+    const ny = (y - centerY) * scale + size / 2;
+    return [nx, ny] as [number, number];
+  });
+
+  const pathD = norm.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
+
+  const iconNode: IconNode = [
+    ["path", { d: pathD, stroke: "currentColor", fill: "none", "stroke-width": "2" }],
+  ];
+  return iconNode;
+}
+
+function calculateDifference(line1: Offset[], line2: Offset[]): number {
+  const n = Math.min(line1.length, line2.length);
+  let diff = 0;
+  for (let i = 1; i < n; i++) {
+    const angle1 = Math.atan2(line1[i].y - line1[i - 1].y, line1[i].x - line1[i - 1].x);
+    const angle2 = Math.atan2(line2[i].y - line2[i - 1].y, line2[i].x - line2[i - 1].x);
+    let angleDiff = Math.abs(angle1 - angle2);
+    if (angleDiff > Math.PI) {
+      angleDiff = 2 * Math.PI - angleDiff;
+    }
+    diff += angleDiff;
+  }
+  return diff / n;
+}
+
+type GestureHandlerReturnValue = {
+  style: () => string;
+  class: () => string;
+  ontouchstart: (event: TouchEvent) => void;
+  onmousedown: (event: MouseEvent) => void;
+};
+
+export function gesturehandler(
+  gestureCommands: GestureCommand[],
+  onUnknown: (line: Offset[], gestureCommand: GestureCommand | null) => void,
+  onMatch: (gestureCommand: GestureCommand) => void = () => {},
+  className: string = "",
+): GestureHandlerReturnValue {
+  const element = van.state<HTMLElement | null>(null);
+  const start = van.state<Offset>(Offset.zero);
+  const current = van.state<Offset>(Offset.zero);
+  const line = van.state<Offset[]>([]);
+  const gestureClass = van.state("");
+  const delta = van.derive(() => current.val.subtract(start.val).applyDampening(0.5));
+
+  const removeDocumentListeners = (): void => {
+    document.removeEventListener("mousemove", onMouseMove);
+    document.removeEventListener("mouseup", endDrag);
+    document.removeEventListener("touchmove", onTouchMove);
+    document.removeEventListener("touchend", endDrag);
+    document.removeEventListener("touchcancel", endDrag);
+  };
+
+  const drawGesture = (gestureLine: Offset[]): void => {
+    if (!element.val) return;
+    const bounds = element.val.getBoundingClientRect();
+    const center = new Offset(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
+    for (let i = 0; i < gestureLine.length - 1; i++) {
+      drawTempline(gestureLine[i].add(center), gestureLine[i + 1].add(center), 3000);
+    }
+  };
+
+  const findGesture = (inputLine: Offset[]): GestureCommand | null => {
+    const normalizedInput = normalizeLine(inputLine);
     let bestMatch: GestureCommand | null = null;
     let minDiff = Infinity;
 
-    for (const gesture of this.gestureCommands) {
+    for (const gesture of gestureCommands) {
       const parsedPath = JSON.parse(gesture.gesturePath) as number[][];
-      const normalizedPreset = parsedPath.map((p: number[]) => new Offset(p[0], p[1]));
-      const diff = GestureHandler.calculateDifference(normalizedInput, normalizedPreset);
+      const normalizedPreset = parsedPath.map(([x, y]) => new Offset(x, y));
+      const diff = calculateDifference(normalizedInput, normalizedPreset);
 
       if (diff < minDiff) {
         minDiff = diff;
@@ -146,155 +217,84 @@ export class GestureHandler {
       }
     }
 
-    if (bestMatch && minDiff < 0.5) {
-      return bestMatch;
-    }
-    return null;
-  }
+    return bestMatch && minDiff < 0.5 ? bestMatch : null;
+  };
 
-  detectGesture(): void {
-    if (this.line.length < 2) return;
-    if (GestureHandler.getLength(this.line) < 100) return;
+  const detectGesture = (): void => {
+    if (line.val.length < 2 || getLength(line.val) < 100) return;
 
-    const normalizedInput = GestureHandler.normalizeLine(this.line);
-    const bestMatch = this.findGesture(this.line);
+    const normalizedInput = normalizeLine(line.val);
+    const bestMatch = findGesture(line.val);
 
     if (bestMatch) {
       const parsedBestMatch = JSON.parse(bestMatch.gesturePath) as number[][];
-      this.drawGesture(parsedBestMatch.map((p: number[]) => new Offset(p[0], p[1])));
-      // Animate FAB to indicate success
-      this.element.classList.remove("gesture-animating");
+      drawGesture(parsedBestMatch.map(([x, y]) => new Offset(x, y)));
+      gestureClass.val = "";
       requestAnimationFrame(() => {
-        this.element.classList.add("gesture-success");
+        gestureClass.val = "gesture-success";
         requestAnimationFrame(() => {
-          this.element.classList.add("gesture-animating");
-          this.element.classList.remove("gesture-success");
+          gestureClass.val = "gesture-animating";
+          requestAnimationFrame(() => {
+            gestureClass.val = "";
+          });
         });
       });
-      if (!this.dryRun) {
-        this.onMatch(bestMatch);
-      } else {
-        this.onUnknown(normalizedInput, bestMatch);
-      }
+      onMatch(bestMatch);
     } else {
-      // Draw the gesture for user feedback
-      this.drawGesture(normalizedInput);
-      this.onUnknown(normalizedInput, null);
+      drawGesture(normalizedInput);
+      onUnknown(normalizedInput, null);
     }
-  }
+  };
 
-  static normalizeLine(line: Offset[]): Offset[] {
-    if (line.length === 0) return [];
-    const start = line[0];
-    const translated = line.map(p => p.subtract(start));
-    return GestureHandler.resample(translated, 40);
-  }
+  const endDrag = (): void => {
+    removeDocumentListeners();
+    detectGesture();
+    start.val = Offset.zero;
+    current.val = Offset.zero;
+  };
 
-  static getLength(line: Offset[]): number {
-    let length = 0;
-    for (let i = 0; i < line.length - 1; i++) {
-      length += line[i].distanceTo(line[i + 1]);
+  const addPoint = (event: MouseEvent | TouchEvent, client: Offset): void => {
+    if (start.val.equals(Offset.zero) && current.val.equals(Offset.zero)) return;
+    event.stopPropagation();
+    drawTempline(current.val, client, 1000);
+    current.val = client;
+    line.val = [...line.val, client];
+  };
+
+  const onMouseMove = (event: MouseEvent): void => addPoint(event, new Offset(event.clientX, event.clientY));
+
+  const onTouchMove = (event: TouchEvent): void =>
+    addPoint(event, new Offset(event.touches[0].clientX, event.touches[0].clientY));
+
+  const startDrag = (event: MouseEvent | TouchEvent): void => {
+    event.stopPropagation();
+    removeDocumentListeners();
+    element.val = event.currentTarget as HTMLElement;
+    let gestureStart: Offset;
+
+    if (event instanceof MouseEvent) {
+      if (event.button !== 0) return;
+      gestureStart = new Offset(event.clientX, event.clientY);
+      document.addEventListener("mousemove", onMouseMove);
+      document.addEventListener("mouseup", endDrag);
+    } else {
+      if (event.touches.length === 0) return;
+      const touch = event.touches[0];
+      gestureStart = new Offset(touch.clientX, touch.clientY);
+      document.addEventListener("touchmove", onTouchMove);
+      document.addEventListener("touchend", endDrag);
+      document.addEventListener("touchcancel", endDrag);
     }
-    return length;
-  }
 
-  static resample(line: Offset[], n: number): Offset[] {
-    if (line.length === 0) return [];
-    if (line.length === 1) {
-      return Array.from({ length: n }, () => new Offset(line[0].x, line[0].y));
-    }
+    start.val = gestureStart;
+    current.val = gestureStart;
+    line.val = [gestureStart];
+  };
 
-    const totalLength = GestureHandler.getLength(line);
-
-    if (totalLength === 0) {
-      return Array.from({ length: n }, () => new Offset(line[0].x, line[0].y));
-    }
-
-    const interval = totalLength / (n - 1);
-    const newLine: Offset[] = [line[0]];
-    let currentDist = 0;
-    let currentPointIndex = 0;
-
-    for (let i = 1; i < n; i++) {
-      const targetDist = i * interval;
-      while (currentPointIndex < line.length - 1) {
-        const p1 = line[currentPointIndex];
-        const p2 = line[currentPointIndex + 1];
-        const dist = p1.distanceTo(p2);
-
-        if (currentDist + dist >= targetDist) {
-          const t = (targetDist - currentDist) / dist;
-          const x = p1.x + (p2.x - p1.x) * t;
-          const y = p1.y + (p2.y - p1.y) * t;
-          newLine.push(new Offset(x, y));
-          break;
-        }
-        currentDist += dist;
-        currentPointIndex++;
-      }
-    }
-    while (newLine.length < n) {
-      newLine.push(line[line.length - 1]);
-    }
-    return newLine;
-  }
-
-  /**
-   * Builds a lucide-compatible icon node from a saved gesture path.
-   *
-   * @param gesture - GestureCommand object containing the gesture path
-   * @returns IconNode used by UI components.
-   */
-  static getGestureIcon(gesture: GestureCommand): IconNode {
-    const parsedPath = JSON.parse(gesture.gesturePath) as number[][];
-
-    if (parsedPath.length < 2) return HelpCircle;
-
-    // Normalize and center the path in a 100x100 icon viewport.
-    const size = 100;
-    let minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity;
-    parsedPath.forEach(([x, y]) => {
-      minX = Math.min(minX, x);
-      minY = Math.min(minY, y);
-      maxX = Math.max(maxX, x);
-      maxY = Math.max(maxY, y);
-    });
-
-    const width = maxX - minX || 1;
-    const height = maxY - minY || 1;
-    const scale = Math.min((size * 0.7) / width, (size * 0.7) / height);
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
-
-    const norm = parsedPath.map(([x, y]) => {
-      const nx = (x - centerX) * scale + size / 2;
-      const ny = (y - centerY) * scale + size / 2;
-      return [nx, ny] as [number, number];
-    });
-
-    const pathD = norm.map(([x, y], i) => `${i === 0 ? "M" : "L"} ${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
-
-    const iconNode: IconNode = [
-      ["path", { d: pathD, stroke: "currentColor", fill: "none", "stroke-width": "2" }],
-    ];
-    return iconNode;
-  }
-
-  static calculateDifference(line1: Offset[], line2: Offset[]): number {
-    const n = Math.min(line1.length, line2.length);
-    let diff = 0;
-    for (let i = 1; i < n; i++) {
-      const angle1 = Math.atan2(line1[i].y - line1[i - 1].y, line1[i].x - line1[i - 1].x);
-      const angle2 = Math.atan2(line2[i].y - line2[i - 1].y, line2[i].x - line2[i - 1].x);
-      let angleDiff = Math.abs(angle1 - angle2);
-      if (angleDiff > Math.PI) {
-        angleDiff = 2 * Math.PI - angleDiff;
-      }
-      diff += angleDiff;
-    }
-    return diff / n;
-  }
+  return {
+    style: () => `translate: ${delta.val.x}px ${delta.val.y}px;`,
+    class: () => `${className} ${gestureClass.val}`,
+    ontouchstart: startDrag,
+    onmousedown: startDrag,
+  };
 }

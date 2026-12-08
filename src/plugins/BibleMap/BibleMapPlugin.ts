@@ -1,6 +1,6 @@
-import Plugin from "src/core/Plugin";
 import { Map } from "lucide";
-import { BibleMapView, BIBLE_MAP_VIEW_ID } from "./BibleMapView";
+import Plugin from "src/core/Plugin";
+import { BIBLE_MAP_VIEW_ID, BibleMapView } from "./BibleMapView";
 
 /**
  * Registers the Bible Map workspace view and its open command.

@@ -1,8 +1,8 @@
 /* eslint-disable security/detect-non-literal-fs-filename */
-import { describe, expect, test } from "vitest";
 import { readFileSync, readdirSync } from "fs";
 import { dirname, extname, join, resolve } from "path";
 import { fileURLToPath } from "url";
+import { describe, expect, test } from "vitest";
 
 const thisFilePath = fileURLToPath(import.meta.url);
 const externalRoot = dirname(thisFilePath);

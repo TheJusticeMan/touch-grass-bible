@@ -1,6 +1,6 @@
-import { describe, expect, test } from "vitest";
 import { van } from "@touchgrass/framework";
 import { VerseRef } from "src/models/VerseRef";
+import { describe, expect, test } from "vitest";
 import { BibleMapView } from "./BibleMapView";
 
 type TestMapPoint = {

@@ -8,13 +8,13 @@ import {
   stateMapping,
   van,
 } from "@touchgrass/framework";
+import { Trash2 } from "lucide";
 import {
   KnowledgeBaseCategoryID,
   KnowledgeBaseVerseListCategoryID,
   TSKCrossRefCategoryID,
 } from "../categoryIDs";
 import KnowledgeBasePlugin, { Topic } from "./KnowledgeBase";
-import { Trash2 } from "lucide";
 
 const { div } = van.tags;
 

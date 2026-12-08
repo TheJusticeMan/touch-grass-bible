@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, expect, test } from "vitest";
 import { Offset } from "./Offset";
 
 describe("Offset", () => {
@@ -41,7 +41,7 @@ describe("Offset", () => {
   });
 
   test("distanceTo computes Euclidean distance", () => {
-    const a = new Offset(0, 0);
+    const a = Offset.zero;
     const b = new Offset(3, 4);
     expect(a.distanceTo(b)).toBeCloseTo(5, 10);
   });

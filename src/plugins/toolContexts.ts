@@ -1,5 +1,5 @@
-import type { bibleData } from "../models/VerseRef";
 import type { TranslationManager } from "../core/TranslationManager";
+import type { bibleData } from "../models/VerseRef";
 
 export type TranslationToolInfo = {
   code: string;

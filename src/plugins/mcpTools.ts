@@ -1,14 +1,14 @@
-import {
-  createBibleGetPassageTool,
-  createBibleGetVerseTool,
-  createBibleGetChapterTool,
-  createBibleSearchTool,
-} from "./SearchTools";
-import { createBibleCompareTranslationsTool, createBibleListTranslationsTool } from "./TranslationTools";
-import { createBibleGetCrossReferencesTool } from "./TSKTools";
 import { createBibleGetTopicTool, createBibleSearchTopicsTool } from "./NavesTopicalBible/NavesTools";
 import { buildNaveIndex, type NaveTopic } from "./NavesTopicalBible/NavesTopicalBibleData";
+import {
+  createBibleGetChapterTool,
+  createBibleGetPassageTool,
+  createBibleGetVerseTool,
+  createBibleSearchTool,
+} from "./SearchTools";
 import type { TranslationToolsContext } from "./toolContexts";
+import { createBibleCompareTranslationsTool, createBibleListTranslationsTool } from "./TranslationTools";
+import { createBibleGetCrossReferencesTool } from "./TSKTools";
 
 export type McpStudyToolContext = {
   translations: TranslationToolsContext;

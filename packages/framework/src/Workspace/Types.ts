@@ -47,7 +47,3 @@ export type ViewContainerElement = HTMLElement & {
 };
 
 export type Panel = PanelContainer | ViewContainer;
-
-export type stateMapping<T extends Record<string, unknown>> = {
-  [P in keyof T]: State<T[P]>;
-};

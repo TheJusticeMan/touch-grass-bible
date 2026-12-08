@@ -3,8 +3,8 @@ import { Waypoints } from "lucide";
 import { VerseRef } from "src/models/VerseRef";
 import Plugin from "../core/Plugin";
 import { createBibleGetCrossReferencesTool, rankCrossReferences } from "./TSKTools";
-import { createAppTranslationToolsContext } from "./toolContexts";
 import { TSKCrossRefCategoryID } from "./categoryIDs";
+import { createAppTranslationToolsContext } from "./toolContexts";
 
 type OSIS = string; // OSIS reference format, e.g., "Gen.1.1"
 

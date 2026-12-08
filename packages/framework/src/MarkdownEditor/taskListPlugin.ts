@@ -1,5 +1,5 @@
-import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import { Extension, RangeSetBuilder } from "@codemirror/state";
+import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
 import van from "vanjs-core";
 
 // Matches the full bullet + checkbox: e.g. "- [ ] " or "  * [x] "

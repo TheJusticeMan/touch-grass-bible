@@ -632,6 +632,9 @@ body {
 }
 
 body.appstart {
+  .workspace-container {
+    display: none;
+  }
   .panel-container,
   .view-container {
     transform: scale(0.9);

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import * as fs from "node:fs";
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
 
 const command = process.argv[2] || "status";
 const root = process.cwd();

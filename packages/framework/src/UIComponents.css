@@ -127,11 +127,9 @@
       box-shadow: var(--box-shadow-hover);
     }
 
-    @media (hover: hover) and (pointer: fine) {
-      &:hover {
-        color: var(--color-text);
-        box-shadow: var(--box-shadow-hover);
-      }
+    &.selected {
+      color: var(--color-text);
+      box-shadow: var(--box-shadow-hover);
     }
 
     &:active {

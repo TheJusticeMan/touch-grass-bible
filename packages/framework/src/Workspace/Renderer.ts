@@ -1,7 +1,7 @@
+import { Maximize2, Minimize2, Minus, Plus, X } from "lucide";
 import van from "vanjs-core";
-import { renderIcon } from "../Icons";
 import type { PlatformWindowControls } from "../PlatformBridge";
-import { Minus, Minimize2, Maximize2, X, Plus } from "lucide";
+import { renderIcon } from "../UIComponents";
 import { WorkspaceDragController, mobileDragController } from "./Interactions";
 import { LayoutController, View } from "./State";
 import { Panel, ViewContainer, ViewContainerElement } from "./Types";

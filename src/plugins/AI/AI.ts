@@ -1,13 +1,15 @@
+import type { DropdownOption, SettingsEntry } from "@touchgrass/framework";
 import {
   CommandCategory,
   CommandItem,
   CommandPaletteState,
-  MenuVan,
   View,
+  menu,
+  mergeReactive,
+  reactive,
   stateMapping,
   van,
 } from "@touchgrass/framework";
-import type { DropdownOption, SettingsEntry } from "@touchgrass/framework";
 import { BrainCircuit } from "lucide";
 import Plugin from "../../core/Plugin";
 import { VerseRef } from "../../models/VerseRef";
@@ -15,9 +17,9 @@ import KnowledgeBasePlugin from "../KnowledgeBase";
 import TSK from "../TSK";
 import { AICategoryID, AIEmbeddingSearchCategoryID } from "../categoryIDs";
 import { RequestHandler } from "./AIChat";
+import { AIChatView, AIChatViewID } from "./AIChatView";
 import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
-import { AIChatView, AIChatViewID } from "./AIChatView";
 
 const { div, button, textarea, h3, ul, li, p, input, label } = van.tags;
 
@@ -204,12 +206,7 @@ function parseAvailableModels(payload: unknown): DropdownOption[] {
  * @see AIEmbeddingSearchCategory
  */
 export default class AIPlugin extends Plugin {
-  settings: AIPluginSettings = { ...defaultAISettings };
-  private apiKeySetting = van.state("");
-  private endpointSetting = van.state("");
-  private modelSetting = van.state("");
-  private trustedToolsSetting = van.state<string[]>([]);
-  private trustAllToolsSetting = van.state(false);
+  settings = reactive({ ...defaultAISettings });
   private availableModels = van.state<DropdownOption[]>([]);
   private modelsLoading = van.state(false);
   private modelsError = van.state("");
@@ -217,8 +214,8 @@ export default class AIPlugin extends Plugin {
   private modelRequestController?: AbortController;
   private lastModelFetchConfig = "";
   private settingsError = van.state("");
-  private settingsSaveQueue: Promise<void> = Promise.resolve();
-  private lastPersistedSettings = "";
+  private lastValidEndpoint = defaultAISettings.aiEndpoint;
+  private pendingEndpointRollback = false;
   chat = new RequestHandler(this.app.toolsAPI, {
     authorizeToolCall: (tool, args) =>
       this.authorizeToolCall(this.app.toolsAPI.getToolIdentifier(tool), args),
@@ -230,7 +227,7 @@ export default class AIPlugin extends Plugin {
    */
   async onload() {
     const saved = await this.loadSettings(defaultAISettings);
-    this.settings = {
+    mergeReactive(this.settings, {
       aiApiKey: typeof saved.aiApiKey === "string" ? saved.aiApiKey : "",
       aiEndpoint:
         typeof saved.aiEndpoint === "string"
@@ -244,20 +241,21 @@ export default class AIPlugin extends Plugin {
         ? Array.from(new Set(saved.aiTrustedTools.filter((name): name is string => typeof name === "string")))
         : [],
       aiTrustAllTools: saved.aiTrustAllTools === true,
-    };
-    this.chat.endpoint = this.settings.aiEndpoint;
-    this.chat.apiKey = this.settings.aiApiKey;
-    this.apiKeySetting.val = this.settings.aiApiKey;
-    this.endpointSetting.val = this.settings.aiEndpoint;
-    this.modelSetting.val = this.settings.aiModel;
-    this.trustedToolsSetting.val = [...this.settings.aiTrustedTools];
-    this.trustAllToolsSetting.val = this.settings.aiTrustAllTools;
-    this.lastPersistedSettings = JSON.stringify(this.settings);
-    this.lastModelFetchConfig = this.modelFetchConfig(this.settings.aiEndpoint, this.settings.aiApiKey);
+    });
+
+    this.reactiveThrottleSaveSettings(this.settings);
+
+    van.derive(() => (this.chat.endpoint = this.settings.aiEndpoint.val));
+    van.derive(() => (this.chat.apiKey = this.settings.aiApiKey.val));
+    this.lastValidEndpoint = this.settings.aiEndpoint.val;
+    this.lastModelFetchConfig = this.modelFetchConfig(
+      this.settings.aiEndpoint.val,
+      this.settings.aiApiKey.val,
+    );
     this.registerUnload(() => this.cancelModelRequest());
     this.registerAISettingsPage();
     this.bindAISettings();
-    if (this.settings.aiApiKey) void this.refreshAvailableModels();
+    if (this.settings.aiApiKey.val) void this.refreshAvailableModels();
     this.registerPalette(AICategoryID, ({ state }) => new AICommandPalette(state, this));
     this.registerView(AIStudyViewID, () => new AIStudyView(this));
     this.registerView(AIChatViewID, () => new AIChatView(this));
@@ -272,20 +270,20 @@ export default class AIPlugin extends Plugin {
       name: "Ask AI about this verse",
       icon: BrainCircuit,
       onTrigger: verseInfo => {
-        if (!this.settings.aiApiKey) {
-          new MenuVan([
+        if (!this.settings.aiApiKey.val) {
+          menu(verseInfo.event, [
             {
               label: "AI API key not set",
               icon: BrainCircuit,
               action: () => this.app.settingsUI.openPage("ai"),
             },
-          ]).showAtMouseEvent(verseInfo.event);
+          ]);
           return;
         }
         const verse = verseInfo.verse;
         const verseText = verse.vTXT;
         const prompt = `Explain the following Bible verse in context: "${verse.toString()} - ${verseText}"`;
-        this.chat.apiKey = this.settings.aiApiKey;
+        this.chat.apiKey = this.settings.aiApiKey.val;
 
         const text = van.state("Asking AI...");
 
@@ -294,7 +292,7 @@ export default class AIPlugin extends Plugin {
         this.chat
           .request(
             {
-              model: this.settings.aiModel,
+              model: this.settings.aiModel.val,
               messages: [{ role: "user", content: prompt }],
               max_completion_tokens: 1000,
               stream: true,
@@ -318,8 +316,8 @@ export default class AIPlugin extends Plugin {
       label: "AI",
       description: "Configure the AI provider, model, and tool permissions.",
       items: van.derive((): SettingsEntry[] => {
-        const trustedTools = this.trustedToolsSetting.val;
-        const currentModel = this.modelSetting.val;
+        const trustedTools = this.settings.aiTrustedTools.val;
+        const currentModel = this.settings.aiModel.val;
         const availableModels = this.availableModels.val;
         const modelOptions = [...(availableModels.length > 0 ? availableModels : AI_MODEL_PRESETS)];
         const modelsLoading = this.modelsLoading.val;
@@ -334,21 +332,22 @@ export default class AIPlugin extends Plugin {
             label: "OpenAI-compatible API key",
             description: "Saved with this plugin's local settings and used for AI requests.",
             type: "string",
-            value: this.apiKeySetting,
+            value: this.settings.aiApiKey,
           },
           {
             kind: "setting",
             label: "Chat endpoint",
             description: "Full HTTP or HTTPS chat-completions URL.",
             type: "string",
-            value: this.endpointSetting,
+            value: this.settings.aiEndpoint,
+            validate: setting => setting.value.val.startsWith("http"),
           },
           {
             kind: "setting",
             label: "Chat model",
             description: "Choose a model preset supported by your provider.",
             type: "select",
-            value: this.modelSetting,
+            value: this.settings.aiModel,
             options: modelOptions,
           },
           {
@@ -374,7 +373,7 @@ export default class AIPlugin extends Plugin {
             label: "Trust all registered AI tools",
             description: "When enabled, tool calls run without per-call approval, including plugin tools.",
             type: "boolean",
-            value: this.trustAllToolsSetting,
+            value: this.settings.aiTrustAllTools,
           },
           {
             kind: "action",
@@ -401,39 +400,37 @@ export default class AIPlugin extends Plugin {
     van.derive(() => {
       let endpoint: string;
       try {
-        endpoint = validateChatEndpoint(this.endpointSetting.val);
+        endpoint = validateChatEndpoint(this.settings.aiEndpoint.val);
       } catch (error) {
         this.lastModelFetchConfig = "";
         this.cancelModelRequest();
         this.settingsError.val = error instanceof Error ? error.message : String(error);
+        if (this.settings.aiEndpoint.val !== this.lastValidEndpoint) {
+          this.pendingEndpointRollback = true;
+          this.settings.aiEndpoint.val = this.lastValidEndpoint;
+        }
         return;
       }
+      if (this.pendingEndpointRollback && endpoint === this.lastValidEndpoint) {
+        this.pendingEndpointRollback = false;
+        return;
+      }
+      this.lastValidEndpoint = endpoint;
 
-      const apiKey = this.apiKeySetting.val.trim();
+      const apiKey = this.settings.aiApiKey.val.trim();
       const modelFetchConfig = this.modelFetchConfig(endpoint, apiKey);
       if (modelFetchConfig !== this.lastModelFetchConfig) {
         this.lastModelFetchConfig = modelFetchConfig;
         void this.refreshAvailableModels();
       }
 
-      const model = this.modelSetting.val.trim();
+      const model = this.settings.aiModel.val.trim();
       if (!model) {
         this.settingsError.val = "The model name cannot be empty.";
         return;
       }
 
-      const snapshot: AIPluginSettings = {
-        aiApiKey: apiKey,
-        aiEndpoint: endpoint,
-        aiModel: model,
-        aiTrustedTools: [...this.trustedToolsSetting.val],
-        aiTrustAllTools: this.trustAllToolsSetting.val,
-      };
-      this.settings = snapshot;
-      this.chat.apiKey = snapshot.aiApiKey;
-      this.chat.endpoint = snapshot.aiEndpoint;
       this.settingsError.val = "";
-      void this.queueSettingsSave(snapshot).catch(() => undefined);
     });
   }
 
@@ -458,8 +455,8 @@ export default class AIPlugin extends Plugin {
     this.availableModels.val = [];
 
     try {
-      const modelsEndpoint = getModelsEndpoint(this.endpointSetting.val);
-      const apiKey = this.apiKeySetting.val.trim();
+      const modelsEndpoint = getModelsEndpoint(this.settings.aiEndpoint.val);
+      const apiKey = this.settings.aiApiKey.val.trim();
       const headers: Record<string, string> = { Accept: "application/json" };
       if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
@@ -488,21 +485,6 @@ export default class AIPlugin extends Plugin {
     }
   }
 
-  private queueSettingsSave(snapshot: AIPluginSettings): Promise<void> {
-    const serialized = JSON.stringify(snapshot);
-    const save = this.settingsSaveQueue.then(async () => {
-      if (serialized === this.lastPersistedSettings) return;
-      await super.saveSettings(snapshot);
-      this.lastPersistedSettings = serialized;
-    });
-    this.settingsSaveQueue = save.catch(error => {
-      const message = error instanceof Error ? error.message : String(error);
-      this.settingsError.val = `Could not save AI settings: ${message}`;
-      this.console.error("Failed to save AI settings:", error);
-    });
-    return save;
-  }
-
   private async promptForCustomModel(): Promise<void> {
     const value = await this.app.commandPalette.prompt("Enter a custom AI model identifier:");
     if (value === null) return;
@@ -520,7 +502,7 @@ export default class AIPlugin extends Plugin {
       .getTools()
       .map(tool => this.app.toolsAPI.getToolIdentifier(tool));
     const value = await this.app.commandPalette.prompt(
-      `Currently trusted: ${this.settings.aiTrustedTools.join(", ") || "none"}. Enter comma-separated tool names to preapprove. Available tools: ${availableTools.join(", ") || "none"}. Leave blank to clear.`,
+      `Currently trusted: ${this.settings.aiTrustedTools.val.join(", ") || "none"}. Enter comma-separated tool names to preapprove. Available tools: ${availableTools.join(", ") || "none"}. Leave blank to clear.`,
     );
     if (value === null) return;
 
@@ -766,7 +748,7 @@ export default class AIPlugin extends Plugin {
     scoredMatches: VerseScoreMatch[],
     maxVerses: number,
   ): Promise<VerseRef[]> {
-    if (!this.settings.aiApiKey) return [];
+    if (!this.settings.aiApiKey.val) return [];
 
     const candidates = scoredMatches.slice(0, 60).map(match => ({
       osis: match.verse.toOSIS(),
@@ -776,7 +758,7 @@ export default class AIPlugin extends Plugin {
     }));
     if (candidates.length === 0) return [];
 
-    this.chat.apiKey = this.settings.aiApiKey;
+    this.chat.apiKey = this.settings.aiApiKey.val;
 
     const prompt = [
       "Select the strongest Bible verses for this study question.",
@@ -795,7 +777,7 @@ export default class AIPlugin extends Plugin {
     ].join("\n");
 
     const response = await this.chat.sendChatRequest({
-      model: this.settings.aiModel,
+      model: this.settings.aiModel.val,
       messages: [
         {
           role: "system",
@@ -902,25 +884,15 @@ export default class AIPlugin extends Plugin {
     ].join("\n");
   }
 
-  async saveSettings() {
-    this.chat.endpoint = this.settings.aiEndpoint;
-    await super.saveSettings(this.settings);
-  }
-
   async setChatEndpoint(value: string): Promise<void> {
     const endpoint = validateChatEndpoint(value);
-    this.settings = { ...this.settings, aiEndpoint: endpoint };
-    this.endpointSetting.val = endpoint;
-    this.chat.endpoint = endpoint;
-    await this.queueSettingsSave({ ...this.settings });
+    this.settings.aiEndpoint.val = endpoint;
   }
 
   async setModel(value: string): Promise<void> {
     const model = value.trim();
     if (!model) throw new Error("The model name cannot be empty.");
-    this.settings = { ...this.settings, aiModel: model };
-    this.modelSetting.val = model;
-    await this.queueSettingsSave({ ...this.settings });
+    this.settings.aiModel.val = model;
   }
 
   async setTrustedTools(value: string): Promise<void> {
@@ -939,24 +911,14 @@ export default class AIPlugin extends Plugin {
     if (unknown.length > 0) {
       throw new Error(`Unknown tool(s): ${unknown.join(", ")}.`);
     }
-    this.settings = { ...this.settings, aiTrustedTools: names };
-    this.trustedToolsSetting.val = [...names];
-    await this.queueSettingsSave({ ...this.settings });
+    this.settings.aiTrustedTools.val = names;
   }
 
   async setTrustAllTools(value: boolean): Promise<void> {
-    const previous = this.settings.aiTrustAllTools;
+    const previous = this.settings.aiTrustAllTools.val;
     if (previous === value) return;
 
-    this.settings = { ...this.settings, aiTrustAllTools: value };
-    this.trustAllToolsSetting.val = value;
-    try {
-      await this.queueSettingsSave({ ...this.settings });
-    } catch (error) {
-      this.settings = { ...this.settings, aiTrustAllTools: previous };
-      this.trustAllToolsSetting.val = previous;
-      throw error;
-    }
+    this.settings.aiTrustAllTools.val = value;
   }
 
   private safeChatEndpoint(value: string): string {
@@ -968,7 +930,7 @@ export default class AIPlugin extends Plugin {
   }
 
   private async authorizeToolCall(name: string, args: Record<string, unknown>): Promise<boolean> {
-    if (this.settings.aiTrustAllTools || this.settings.aiTrustedTools.includes(name)) return true;
+    if (this.settings.aiTrustAllTools.val || this.settings.aiTrustedTools.val.includes(name)) return true;
 
     const serialized = JSON.stringify(args);
     const preview = serialized.length > 500 ? `${serialized.slice(0, 497)}...` : serialized;
@@ -1066,7 +1028,7 @@ class AICommandPalette extends CommandCategory<string> {
       title: `Ask: ${command}`,
       description: "Send this question to the AI assistant",
       click: () => {
-        const apiKey = this.plugin.settings.aiApiKey;
+        const apiKey = this.plugin.settings.aiApiKey.val;
         if (!apiKey) {
           this.plugin.app.settingsUI.openPage("ai");
           return false;
@@ -1082,7 +1044,7 @@ class AICommandPalette extends CommandCategory<string> {
         this.plugin.chat
           .request(
             {
-              model: this.plugin.settings.aiModel,
+              model: this.plugin.settings.aiModel.val,
               messages: [{ role: "user", content: contextPrompt }],
               max_completion_tokens: 1000,
               stream: true,

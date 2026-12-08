@@ -1,4 +1,12 @@
-import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
+import {
+  CommandCategory,
+  CommandItem,
+  CommandPaletteState,
+  mergeReactive,
+  reactive,
+  stateMapping,
+  van,
+} from "@touchgrass/framework";
 import Plugin from "../core/Plugin";
 import { VerseRef } from "../models/VerseRef";
 import { ReadingPlansCategoryID } from "./categoryIDs";
@@ -83,26 +91,26 @@ const defaultSettings: ReadingPlansSettings = {
  * @see ReadingPlanCategory
  */
 export default class ReadingPlansPlugin extends Plugin {
-  settings: ReadingPlansSettings = { ...defaultSettings };
+  settings = reactive({ ...defaultSettings });
 
   async onload(): Promise<void> {
-    this.settings = await this.loadSettings(defaultSettings);
+    mergeReactive(this.settings, await this.loadSettings(defaultSettings));
+    this.reactiveThrottleSaveSettings(this.settings);
     this.registerPalette(ReadingPlansCategoryID, ({ state }) => new ReadingPlanCategory(state, this));
   }
 
   get activePlan(): ReadingPlan | undefined {
-    return DEFAULT_PLANS.find(p => p.id === this.settings.activePlanId);
+    return DEFAULT_PLANS.find(p => p.id === this.settings.activePlanId.val);
   }
 
   get todayReading(): [string, number] | undefined {
-    return this.activePlan?.readings[this.settings.dayIndex];
+    return this.activePlan?.readings[this.settings.dayIndex.val];
   }
 
   async advance(): Promise<void> {
     const plan = this.activePlan;
     if (!plan) return;
-    this.settings.dayIndex = Math.min(this.settings.dayIndex + 1, plan.readings.length - 1);
-    await this.saveSettings(this.settings);
+    this.settings.dayIndex.val = Math.min(this.settings.dayIndex.val + 1, plan.readings.length - 1);
   }
 }
 
@@ -138,13 +146,14 @@ class ReadingPlanCategory extends CommandCategory<[string, number]> {
   renderItem([book, chapter]: [string, number]): CommandItem {
     const { dayIndex } = this.plugin.settings;
     const index = (this.plugin.activePlan?.readings ?? []).findIndex(([b, c]) => b === book && c === chapter);
-    const label = index === dayIndex ? `-> ${book} ${chapter}` : `${book} ${chapter}`;
+    const label = index === dayIndex.val ? `-> ${book} ${chapter}` : `${book} ${chapter}`;
     return {
       title: label,
-      description: index < dayIndex ? "Completed" : index === dayIndex ? "Today's reading" : "Upcoming",
+      description:
+        index < dayIndex.val ? "Completed" : index === dayIndex.val ? "Today's reading" : "Upcoming",
       click: () => {
         this.plugin.app.verseState.val = new VerseRef(resolveReadingBook(book), chapter, 1);
-        if (index === dayIndex) void this.plugin.advance();
+        if (index === dayIndex.val) void this.plugin.advance();
         return true;
       },
     };

@@ -1,4 +1,4 @@
-import { MenuVan, State, van, View } from "@touchgrass/framework";
+import { menu, State, van, View } from "@touchgrass/framework";
 import { Plus, Trash } from "lucide";
 import Plugin from "src/core/Plugin";
 import { VerseRef } from "src/models/VerseRef";
@@ -134,8 +134,7 @@ class JournalPanel extends View {
 
   constructor(public plugin: JournalPlugin) {
     super("Journal", {});
-    this.verse = van.state(this.plugin.app.verseState.val);
-    this.plugin.registerUnload(this.plugin.app.onVerseStateChange(value => (this.verse.val = value)));
+    this.verse = this.plugin.app.verseState;
   }
 
   create(): HTMLElement {
@@ -328,13 +327,13 @@ class JournalPanel extends View {
 
   contextMenuHandler(e: MouseEvent, entry: JournalAnyEntry): void {
     e.preventDefault();
-    return new MenuVan()
-      .addItem({
+    return void menu(e, [
+      {
         label: "Remove Entry",
         icon: Trash,
         action: () => this.pruneEntry(entry),
-      })
-      .showAtMouseEvent(e);
+      },
+    ]);
   }
 
   private pruneEntry(entry: JournalAnyEntry): void {

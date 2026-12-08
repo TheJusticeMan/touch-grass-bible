@@ -1,13 +1,13 @@
+import { van } from "@touchgrass/framework";
 import { describe, expect, it, vi } from "vitest";
+import type { PluginMetadata } from "../core/Plugin";
 import { ToolsAPI, type ToolEntry } from "../core/ToolsAPI";
 import type TouchGrassBibleApp from "../main";
-import { van } from "@touchgrass/framework";
+import NavesTopicalBiblePlugin from "./NavesTopicalBible/NavesTopicalBible";
 import BibleSearchPlugin from "./Search";
+import type { StudyPassageResult } from "./SearchTools";
 import TSK from "./TSK";
 import TranslationsPlugin from "./Translations";
-import NavesTopicalBiblePlugin from "./NavesTopicalBible/NavesTopicalBible";
-import type { StudyPassageResult } from "./SearchTools";
-import type { PluginMetadata } from "../core/Plugin";
 
 const manifest: PluginMetadata = {
   id: "study-test",

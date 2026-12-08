@@ -1,9 +1,9 @@
-import { describe, expect, test, vi } from "vitest";
-import van from "vanjs-core";
-import KnowledgeBasePlugin from "./KnowledgeBase";
-import { VerseRef } from "src/models/VerseRef";
-import type TouchGrassBibleApp from "src/main";
 import type { PluginMetadata } from "@touchgrass/framework";
+import type TouchGrassBibleApp from "src/main";
+import { VerseRef } from "src/models/VerseRef";
+import van from "vanjs-core";
+import { describe, expect, test, vi } from "vitest";
+import KnowledgeBasePlugin from "./KnowledgeBase";
 
 // ---------------------------------------------------------------------------
 // Test helpers
@@ -14,6 +14,7 @@ function makeApp(): TouchGrassBibleApp {
     files: {
       loadConfigObject: vi.fn().mockResolvedValue({}),
       saveConfigObject: vi.fn().mockResolvedValue(undefined),
+      reactiveThrottleSaveObject: vi.fn(),
     },
     commandPalette: {
       commands: { add: vi.fn() },
@@ -131,14 +132,15 @@ describe("KnowledgeBasePlugin - createTopic", () => {
     expect(t2.id).toBeGreaterThan(t1.id);
   });
 
-  test("serializeTopics drops dangling, duplicate, and self child references", () => {
+  test("serializeTopics drops dangling, duplicate, and self child references", async () => {
     const plugin = makePlugin();
     const parent = plugin.createTopic("Parent", "", [], [2, 2, 999]);
     parent.children.val = [...parent.children.val, parent.id];
     plugin.createTopic("Child", "");
     plugin.topics.val = plugin.topics.val.filter(topic => topic.title.val || topic.content.val);
+    await new Promise(resolve => setTimeout(resolve, 0));
 
-    expect(plugin.serializeTopics(plugin.topics.val)).toEqual([
+    expect(plugin.serializeTopics()).toEqual([
       {
         id: parent.id,
         title: "Parent",

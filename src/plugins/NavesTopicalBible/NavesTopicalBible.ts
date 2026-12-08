@@ -2,15 +2,15 @@ import {
   CommandCategory,
   CommandItem,
   CommandPaletteState,
-  MenuVan,
+  menu,
   stateMapping,
   van,
 } from "@touchgrass/framework";
 import { GitCompare } from "lucide";
 import { VerseRef } from "src/models/VerseRef";
 import Plugin from "../../core/Plugin";
-import { createBibleGetTopicTool, createBibleSearchTopicsTool } from "./NavesTools";
 import { NavesTopicListCategoryID } from "../categoryIDs";
+import { createBibleGetTopicTool, createBibleSearchTopicsTool } from "./NavesTools";
 import {
   buildNaveIndex,
   findTopicsForVerse,
@@ -119,23 +119,21 @@ export default class NavesTopicalBiblePlugin extends Plugin {
       onTrigger: verseInfo => {
         const matches = this.topicsForVerse(verseInfo.verse);
 
-        new MenuVan()
-          .addItems([
-            ...matches.slice(0, 5).map(topic => ({
-              title: formatTopicPath(topic.path),
-              onClick: () => this.openTopic(topic.id),
-            })),
-            matches.length > 5
-              ? {
-                  label: `Open all ${matches.length} Nave topics for this verse`,
-                  action: () => this.openTopicsForVerse(verseInfo.verse),
-                }
-              : {
-                  label: `Open command palette with Nave topics for this verse`,
-                  action: () => this.openTopicsForVerse(verseInfo.verse),
-                },
-          ])
-          .showAtMouseEvent(verseInfo.event);
+        menu(verseInfo.event, [
+          ...matches.slice(0, 5).map(topic => ({
+            label: formatTopicPath(topic.path),
+            action: () => this.openTopic(topic.id),
+          })),
+          matches.length > 5
+            ? {
+                label: `Open all ${matches.length} Nave topics for this verse`,
+                action: () => this.openTopicsForVerse(verseInfo.verse),
+              }
+            : {
+                label: `Open command palette with Nave topics for this verse`,
+                action: () => this.openTopicsForVerse(verseInfo.verse),
+              },
+        ]);
       },
     });
   }
@@ -159,9 +157,7 @@ export default class NavesTopicalBiblePlugin extends Plugin {
   openTopicsForVerse(verse: VerseRef): void {
     this.selectedTopicId.val = "";
     this.focusedTopicIds.val = this.topicsForVerse(verse).map(topic => topic.id);
-    this.app.commandPalette.open({
-      topCategory: NavesTopicListCategoryID,
-    });
+    this.app.commandPalette.open({ topCategory: NavesTopicListCategoryID });
   }
 }
 

@@ -2,9 +2,9 @@ import { type IconNode } from "lucide";
 import van, { State } from "vanjs-core";
 import type { App } from "./App";
 import { CommandCategory, CommandItem, CommandPaletteState } from "./CommandPalette";
-import { dropdown, slider, toggle } from "./UIComponents";
 import type { DropdownOption } from "./UIComponents";
-import { stateMapping } from "./Workspace";
+import { dropdown, slider, toggle } from "./UIComponents";
+import { stateMapping } from "./reactive";
 
 /**
  * Maps settings kinds to the reactive values and options required by their controls.
@@ -32,6 +32,7 @@ export type SettingDefinition = {
     kind: "setting";
     label: string;
     description?: string;
+    validate?: (value: SettingSpecMap[K]) => boolean;
     type: K;
   } & SettingSpecMap[K];
 }[SettingKind];
@@ -106,13 +107,23 @@ type SettingRenderer<K extends SettingKind> = (
 ) => HTMLElement;
 type SettingRenderers = { [K in SettingKind]: SettingRenderer<K> };
 
+function validateSetting<K extends SettingKind>(
+  validate: ((value: SettingSpecMap[K]) => boolean) | undefined,
+  setting: SettingSpecMap[K],
+): boolean {
+  return validate ? validate(setting) : true;
+}
+
 /** Controls used to render each supported setting type. */
 const settingRenderers = {
   string: setting =>
     input({
       type: "text",
       value: setting.value.val,
-      onchange: event => (setting.value.val = (event.currentTarget as HTMLInputElement).value),
+      onchange: event =>
+        validateSetting<"string">(setting.validate, {
+          value: van.state(event.currentTarget.value),
+        }) && (setting.value.val = event.currentTarget.value),
     }),
 
   number: setting =>
@@ -133,7 +144,7 @@ const settingRenderers = {
 
   range: setting =>
     slider({
-      value: setting.value.val,
+      value: setting.value,
       min: setting.min,
       max: setting.max,
       onchange: value => (setting.value.val = value),

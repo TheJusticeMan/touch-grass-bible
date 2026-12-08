@@ -1,7 +1,7 @@
 import van, { State } from "vanjs-core";
-import { View, LayoutController } from "./State";
-import { ViewContainer, SplitIntent, PanelContainer, ViewContainerElement } from "./Types";
 import { Platform } from "../Platform";
+import { LayoutController, View } from "./State";
+import { PanelContainer, SplitIntent, ViewContainer, ViewContainerElement } from "./Types";
 
 /**
  * Coordinates pointer-driven view movement, panel splitting, and resizing.

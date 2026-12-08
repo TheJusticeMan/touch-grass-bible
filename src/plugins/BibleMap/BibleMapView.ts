@@ -2,8 +2,8 @@ import { van, View } from "@touchgrass/framework";
 import * as d3 from "d3";
 import type { DataMapPoint } from "src/models/DataTypes";
 import { VerseRef } from "src/models/VerseRef";
-import BibleMapPlugin from "./BibleMapPlugin";
 import "./BibleMap.css";
+import BibleMapPlugin from "./BibleMapPlugin";
 
 const { div } = van.tags;
 const { svg, g, path, text, title, defs, clipPath, circle } = van.tags("http://www.w3.org/2000/svg");

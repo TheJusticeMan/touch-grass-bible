@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 import { describe, expect, test } from "vitest";
+import type { App } from "./App";
 import { CommandPalette, type Command } from "./CommandPalette";
 import { Workspace } from "./Workspace";
-import type { App } from "./App";
 import type { PanelContainerSerialized } from "./Workspace/Types";
 
 const MINIMAL_LAYOUT: PanelContainerSerialized = {

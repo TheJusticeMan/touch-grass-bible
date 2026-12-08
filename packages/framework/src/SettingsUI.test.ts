@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi } from "vitest";
 import van from "vanjs-core";
+import { describe, expect, it, vi } from "vitest";
 import type { App } from "./App";
-import { SettingsUI, SettingsCategoryID, SettingsPageCategoryID } from "./SettingPage";
+import { SettingsCategoryID, SettingsPageCategoryID, SettingsUI } from "./SettingPage";
 
 function makeSettingsUI() {
   const commandPalette = {

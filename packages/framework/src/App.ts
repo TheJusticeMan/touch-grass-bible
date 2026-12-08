@@ -1,10 +1,13 @@
+import apocalypseThrottle from "apocalypse-throttle";
+import type { State } from "vanjs-core";
+import van from "vanjs-core";
 import "./App.css";
 import { CommandPalette } from "./CommandPalette.ts";
-import type { State } from "vanjs-core";
 import { BrowserConsole } from "./MyBrowserConsole";
 import type { PlatformBridge } from "./PlatformBridge.ts";
-import { SettingsUI } from "./SettingPage.ts";
+import { fromReactive, stateMapping } from "./reactive.ts";
 import type { RootSettingPage } from "./SettingPage.ts";
+import { SettingsUI } from "./SettingPage.ts";
 import "./toTitleCase.ts";
 import { Workspace } from "./Workspace";
 import { PanelContainerSerialized } from "./Workspace/Types.ts";
@@ -42,6 +45,7 @@ export { App };
  * @see PlatformBridge
  */
 abstract class App {
+  title2: State<string> = van.state("");
   /** Console instance for app-level logs and diagnostics. */
   console: BrowserConsole;
 
@@ -75,14 +79,13 @@ abstract class App {
    * @param platformBridge - Optional platform bridge implementation.
    */
   constructor(
-    private doc: Document,
     private _title: string,
     platformBridge: PlatformBridge,
     layout: PanelContainerSerialized,
   ) {
     this.platformBridge = platformBridge;
     this.console = new BrowserConsole(true, `${this._title || "App"}:`);
-    this.console.header("color:#f0f; font-size:40px; font-weight:bold;");
+    this.console.header("color:#9df; font-size:40px; font-weight:bold;");
     this.contentEl = document.body; // Mount directly to body for full control over the app shell
     this.files = new Files(this.platformBridge);
     this.workspace = new Workspace(this.contentEl, layout, this);
@@ -91,16 +94,16 @@ abstract class App {
     this.settingsUI = new SettingsUI(this);
 
     this.workspace.layout.registerView("command-palette", () => this.commandPalette);
-    // this.commandPalette = new UnifiedCommandPalette(this);
 
-    this.title = this._title;
+    van.derive(() => (document.title = this.title2.val));
+
+    this.title2.val = this._title;
 
     this.init();
     this.handlescrollmobile();
 
     // Handle page unload attempts
     window.addEventListener("beforeunload", () => this.unload());
-    // Handle browser history navigation
   }
 
   /**
@@ -130,7 +133,6 @@ abstract class App {
   }
 
   private load = async () => {
-    document.body.classList.add("appstart");
     try {
       await this.onload();
     } finally {
@@ -140,6 +142,7 @@ abstract class App {
       });
     }
   };
+
   private unload = (): boolean => {
     const shouldUnload = this.onunload();
     return shouldUnload;
@@ -181,23 +184,6 @@ abstract class App {
   /** Called when persisted workspace layout is explicitly rejected. */
   onWorkspaceLayoutRejected() {
     this.console.warn("Workspace layout rejected. Falling back to default layout.");
-  }
-
-  /**
-   * Getter for app title
-   * @returns The current title of the app
-   */
-  get title(): string {
-    return this.doc.title;
-  }
-
-  /**
-   * Setter for app title
-   * empty string will reset to default title
-   * @param value - The new title for the app
-   */
-  set title(value: string) {
-    this.doc.title = value || this._title;
   }
 }
 
@@ -276,6 +262,18 @@ export class Files {
    */
   async saveConfigObject<T>(name: string, content: T) {
     await this.platformBridge.storage.setItem(`setting-${name}`, JSON.stringify(content));
+  }
+
+  /**
+   * Sets up a reactive save mechanism for a config object.  Based on reactive.ts
+   *
+   * @typeParam T - Config object shape.
+   * @param name - Config namespace key.
+   * @param source - Reactive source to watch and persist.
+   */
+  reactiveThrottleSaveObject<T extends Record<string, unknown>>(name: string, source: stateMapping<T>) {
+    const savethrottle = apocalypseThrottle((source: T) => this.saveConfigObject(name, source), 1000);
+    van.derive(() => savethrottle(fromReactive(source)));
   }
 
   /**

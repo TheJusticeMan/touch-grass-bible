@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  van,
   SettingPagePaletteCategory,
+  van,
   type CommandItem,
   type CommandPaletteState,
   type RootSettingPage,
   type SettingsEntry,
   type stateMapping,
 } from "@touchgrass/framework";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToolsAPI } from "../../core/ToolsAPI";
 import type TouchGrassBibleApp from "../../main";
 import { AICategoryID } from "../categoryIDs";
@@ -31,6 +31,19 @@ function makeState(): stateMapping<CommandPaletteState> {
 }
 
 function makeAIApp() {
+  const toPlain = (value: unknown): unknown => {
+    if (!value || typeof value !== "object") return value;
+    if ("val" in (value as Record<string, unknown>)) {
+      return toPlain((value as { val: unknown }).val);
+    }
+    if (Array.isArray(value)) return value.map(item => toPlain(item));
+    const plain: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      plain[key] = toPlain(nested);
+    }
+    return plain;
+  };
+  const saveConfigObject = vi.fn().mockResolvedValue(undefined);
   const registerPalette = vi.fn((registration: AICommandPaletteRegistration) => registration.id);
   const confirm = vi.fn().mockResolvedValue(false);
   const rootSettingPages = van.state<RootSettingPage[]>([]);
@@ -49,7 +62,12 @@ function makeAIApp() {
   const app = {
     files: {
       loadConfigObject: vi.fn().mockResolvedValue({}),
-      saveConfigObject: vi.fn().mockResolvedValue(undefined),
+      saveConfigObject,
+      reactiveThrottleSaveObject: vi.fn((name: string, source: Record<string, unknown>) => {
+        van.derive(() => {
+          void saveConfigObject(name, toPlain(source));
+        });
+      }),
     },
     commandPalette: {
       registerPalette,
@@ -161,7 +179,7 @@ describe("AI settings page", () => {
         }),
       );
     });
-    expect(plugin.settings.aiModel).toBe("gpt-6-luna");
+    expect(plugin.settings.aiModel.val).toBe("gpt-6-luna");
     expect(plugin.chat.apiKey).toBe("fixture-api-key");
     expect(plugin.chat.endpoint).toBe("http://localhost:1234/v1/chat/completions");
     await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
@@ -176,7 +194,7 @@ describe("AI settings page", () => {
     expect(confirm).not.toHaveBeenCalled();
 
     trustAllControl.click();
-    await vi.waitFor(() => expect(plugin.settings.aiTrustAllTools).toBe(false));
+    await vi.waitFor(() => expect(plugin.settings.aiTrustAllTools.val).toBe(false));
     await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(false);
     expect(confirm).toHaveBeenCalledOnce();
 
@@ -185,7 +203,7 @@ describe("AI settings page", () => {
       item => item.kind === "action" && item.label === "Manage individually trusted AI tools",
     );
     if (manageTrustedTools?.kind === "action") manageTrustedTools.click();
-    await vi.waitFor(() => expect(plugin.settings.aiTrustedTools).toEqual(["ai:sift_verses_with_llm"]));
+    await vi.waitFor(() => expect(plugin.settings.aiTrustedTools.val).toEqual(["ai:sift_verses_with_llm"]));
     await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(true);
     expect(confirm).toHaveBeenCalledOnce();
   });
@@ -210,7 +228,7 @@ describe("AI settings page", () => {
       item => item.kind === "action" && item.label === "Enter custom model name",
     );
     if (customModelAction?.kind === "action") customModelAction.click();
-    await vi.waitFor(() => expect(plugin.settings.aiModel).toBe("provider-specific-model"));
+    await vi.waitFor(() => expect(plugin.settings.aiModel.val).toBe("provider-specific-model"));
     const updatedModel = setting(pageItems(page!), "Chat model");
     expect(
       updatedModel.type === "select" &&
@@ -310,8 +328,11 @@ describe("AI settings page", () => {
         pageItems(page!).some(item => item.kind === "action" && item.label === "AI settings need attention"),
       ).toBe(true);
     });
-    expect(plugin.settings.aiEndpoint).toBe("https://api.openai.com/v1/chat/completions");
-    expect(app.files.saveConfigObject).not.toHaveBeenCalled();
+    expect(plugin.settings.aiEndpoint.val).toBe("https://api.openai.com/v1/chat/completions");
+    expect(app.files.saveConfigObject).toHaveBeenLastCalledWith(
+      "ai",
+      expect.objectContaining({ aiEndpoint: "https://api.openai.com/v1/chat/completions" }),
+    );
   });
 
   it("provides an AI palette shortcut to the registered settings page", async () => {

@@ -1,9 +1,8 @@
-import { describe, expect, test, vi } from "vitest";
-import { Commands } from "./CommandPalette";
 import van from "vanjs-core";
-import type { Command } from "./CommandPalette";
-import type { CommandPaletteState } from "./CommandPalette";
-import type { stateMapping } from "./Workspace";
+import { describe, expect, test, vi } from "vitest";
+import type { Command, CommandPaletteState } from "./CommandPalette";
+import { Commands } from "./CommandPalette";
+import type { stateMapping } from "./reactive";
 
 function makeState(): stateMapping<CommandPaletteState> {
   return {

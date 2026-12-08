@@ -1,14 +1,27 @@
+import { van, type PluginMetadata } from "@touchgrass/framework";
 import { describe, expect, it, vi } from "vitest";
-import type { PluginMetadata } from "@touchgrass/framework";
 import { ToolsAPI } from "../../core/ToolsAPI";
-import { VerseRef } from "../../models/VerseRef";
 import type TouchGrassBibleApp from "../../main";
+import { VerseRef } from "../../models/VerseRef";
 import { AIEmbeddingSearchCategoryID } from "../categoryIDs";
 import AIPlugin from "./AI";
 import { RequestHandler } from "./AIChat";
 import { AIChatView, AIChatViewID } from "./AIChatView";
 
 function makeAIApp() {
+  const toPlain = (value: unknown): unknown => {
+    if (!value || typeof value !== "object") return value;
+    if ("val" in (value as Record<string, unknown>)) {
+      return toPlain((value as { val: unknown }).val);
+    }
+    if (Array.isArray(value)) return value.map(item => toPlain(item));
+    const plain: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
+      plain[key] = toPlain(nested);
+    }
+    return plain;
+  };
+  const saveConfigObject = vi.fn().mockResolvedValue(undefined);
   const pages = { val: [] as { id?: string; label: string; items: unknown }[] };
   const settingsUI = {
     pages,
@@ -19,7 +32,12 @@ function makeAIApp() {
   return {
     files: {
       loadConfigObject: vi.fn().mockResolvedValue({}),
-      saveConfigObject: vi.fn().mockResolvedValue(undefined),
+      saveConfigObject,
+      reactiveThrottleSaveObject: vi.fn((name: string, source: Record<string, unknown>) => {
+        van.derive(() => {
+          void saveConfigObject(name, toPlain(source));
+        });
+      }),
     },
     commandPalette: {
       registerPalette: vi.fn(),
@@ -174,9 +192,9 @@ describe("RequestHandler", () => {
       authorizeToolCall: () => true,
     });
 
-    await expect(handler.request({ model: "gpt-test", messages: [{ role: "user", content: "Continue" }] })).resolves.toEqual(
-      { role: "assistant", content: "Completed after nine tool rounds." },
-    );
+    await expect(
+      handler.request({ model: "gpt-test", messages: [{ role: "user", content: "Continue" }] }),
+    ).resolves.toEqual({ role: "assistant", content: "Completed after nine tool rounds." });
     expect(fetcher).toHaveBeenCalledTimes(10);
   });
 
@@ -412,12 +430,13 @@ describe("RequestHandler", () => {
   it("persists a configurable model and HTTP(S) chat endpoint", async () => {
     const app = makeAIApp();
     const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
 
     await plugin.setChatEndpoint("http://localhost:1234/v1/chat/completions");
     await plugin.setModel("local-instruct-model");
 
     expect(plugin.chat.endpoint).toBe("http://localhost:1234/v1/chat/completions");
-    expect(plugin.settings.aiModel).toBe("local-instruct-model");
+    expect(plugin.settings.aiModel.val).toBe("local-instruct-model");
     await expect(plugin.setChatEndpoint("javascript:alert(1)")).rejects.toThrow(/HTTP or HTTPS/i);
     expect(plugin.chat.endpoint).toBe("http://localhost:1234/v1/chat/completions");
     expect(app.files.saveConfigObject).toHaveBeenCalledWith(
