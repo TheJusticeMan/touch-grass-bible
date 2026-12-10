@@ -725,9 +725,9 @@ export class CommandPalette extends View<CommandPaletteState> {
     }
 
     if (this.state.topCategory.val) {
-      const paletteName =
-        this.findPaletteById(this.state.topCategory.val)?.name || this.state.topCategory.val;
-      return `Search ${paletteName}...`;
+      const palette = this.findPaletteById(this.state.topCategory.val);
+      const paletteName = palette?.name || this.state.topCategory.val;
+      return palette?.category.searchPlaceholder || `Search ${paletteName}...`;
     }
 
     return "Search...";
@@ -892,11 +892,12 @@ export class CommandPalette extends View<CommandPaletteState> {
  *
  * @typeParam T - Domain item type stored by the category.
  * @remarks
- * Implement `allItems`, `criteria`, and `renderItem()` in each subclass. For
- * async work use `loadItemsLatest()` or `runAsyncLatest()` so an older request
- * cannot overwrite a newer result; pass the provided abort signal where
- * supported. Override `onDispose()` to release category-owned resources. Stable
- * command keys should be assigned by `renderItem()` when results can reorder.
+ * Implement `allItems`, `criteria`, and `renderItem()` in each subclass. Set
+ * `searchPlaceholder` when users need category-specific query guidance. For async
+ * work use `loadItemsLatest()` or `runAsyncLatest()` so an older request cannot
+ * overwrite a newer result; pass the provided abort signal where supported.
+ * Override `onDispose()` to release category-owned resources. Stable command
+ * keys should be assigned by `renderItem()` when results can reorder.
  *
  * @see CommandPalette
  * @see CommandItem
@@ -915,6 +916,8 @@ export abstract class CommandCategory<T> {
   title: State<string>;
   /** Reactive description shown in the palette header. */
   description: State<string>;
+  /** Optional category-specific hint shown inside the palette search field. */
+  searchPlaceholder?: string;
   /** Optional commands rendered after the main item list. */
   extras: State<CommandItem[]> = van.state([]);
   /** Reactive, non-selectable status for async work in this category. */

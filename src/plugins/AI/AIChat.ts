@@ -138,9 +138,23 @@ async function readProviderError(response: Response, apiKey: string): Promise<st
 export class RequestHandler {
   endpoint: string;
   apiKey: string;
+  private toolRoundLimit = 16;
   private readonly fetcher: typeof globalThis.fetch;
-  private readonly maxToolRounds: number;
   private readonly authorizeToolCall?: RequestHandlerOptions["authorizeToolCall"];
+
+  get maxToolRounds(): number {
+    return this.toolRoundLimit;
+  }
+
+  set maxToolRounds(value: number) {
+    if (value === 0 || value === Number.POSITIVE_INFINITY) {
+      this.toolRoundLimit = Number.POSITIVE_INFINITY;
+    } else if (Number.isFinite(value)) {
+      this.toolRoundLimit = Math.max(1, Math.floor(value));
+    } else {
+      this.toolRoundLimit = 16;
+    }
+  }
 
   constructor(
     private readonly toolsAPI: ToolsAPI,

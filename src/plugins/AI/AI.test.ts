@@ -143,10 +143,14 @@ describe("AI settings page", () => {
     const apiKey = setting(items, "OpenAI-compatible API key");
     const endpoint = setting(items, "Chat endpoint");
     const model = setting(items, "Chat model");
+    const maxTokens = setting(items, "Maximum response tokens");
+    const maxToolRounds = setting(items, "Maximum tool rounds");
     const trustAll = setting(items, "Trust all registered AI tools");
     expect(apiKey.type).toBe("string");
     expect(endpoint.type).toBe("string");
     expect(model.type).toBe("select");
+    expect(maxTokens.type).toBe("number");
+    expect(maxToolRounds.type).toBe("number");
     expect(model.type === "select" && model.options.some(option => option.value === "gpt-6-luna")).toBe(true);
     expect(trustAll.type).toBe("boolean");
     expect(
@@ -159,6 +163,8 @@ describe("AI settings page", () => {
     const apiKeyControl = renderControl(apiKey);
     const endpointControl = renderControl(endpoint);
     const modelControl = settingsCategory.renderItem(model).extras as HTMLSelectElement;
+    const maxTokensControl = renderControl(maxTokens);
+    const maxToolRoundsControl = renderControl(maxToolRounds);
     const trustAllControl = renderControl(trustAll);
     apiKeyControl.value = "fixture-api-key";
     apiKeyControl.dispatchEvent(new Event("change", { bubbles: true }));
@@ -166,6 +172,10 @@ describe("AI settings page", () => {
     endpointControl.dispatchEvent(new Event("change", { bubbles: true }));
     modelControl.value = "gpt-6-luna";
     modelControl.dispatchEvent(new Event("change", { bubbles: true }));
+    maxTokensControl.value = "4096";
+    maxTokensControl.dispatchEvent(new Event("change", { bubbles: true }));
+    maxToolRoundsControl.value = "8";
+    maxToolRoundsControl.dispatchEvent(new Event("change", { bubbles: true }));
     trustAllControl.click();
 
     await vi.waitFor(() => {
@@ -175,13 +185,26 @@ describe("AI settings page", () => {
           aiApiKey: "fixture-api-key",
           aiEndpoint: "http://localhost:1234/v1/chat/completions",
           aiModel: "gpt-6-luna",
+          aiMaxTokens: 4096,
+          aiMaxToolRounds: 8,
           aiTrustAllTools: true,
         }),
       );
     });
     expect(plugin.settings.aiModel.val).toBe("gpt-6-luna");
+    expect(plugin.settings.aiMaxTokens.val).toBe(4096);
+    expect(plugin.settings.aiMaxToolRounds.val).toBe(8);
+    expect(plugin.chat.maxToolRounds).toBe(8);
     expect(plugin.chat.apiKey).toBe("fixture-api-key");
     expect(plugin.chat.endpoint).toBe("http://localhost:1234/v1/chat/completions");
+    maxTokensControl.value = "0";
+    maxTokensControl.dispatchEvent(new Event("change", { bubbles: true }));
+    maxToolRoundsControl.value = "0";
+    maxToolRoundsControl.dispatchEvent(new Event("change", { bubbles: true }));
+    await vi.waitFor(() => {
+      expect(plugin.getMaxCompletionTokens()).toBeUndefined();
+      expect(plugin.chat.maxToolRounds).toBe(Number.POSITIVE_INFINITY);
+    });
     await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(vi.mocked(globalThis.fetch).mock.calls[0][0]).toBe("http://localhost:1234/v1/messages/models");
 

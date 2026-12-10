@@ -198,6 +198,50 @@ describe("RequestHandler", () => {
     expect(fetcher).toHaveBeenCalledTimes(10);
   });
 
+  it("treats zero tool rounds as unlimited", async () => {
+    const tools = new ToolsAPI();
+    tools.registerTool({
+      definition: {
+        function: {
+          name: "repeat_lookup",
+          parameters: { type: "object", properties: {}, additionalProperties: false },
+        },
+      },
+      getActivityText: () => "Running a lookup",
+      execute: () => "ok",
+    });
+
+    let requestCount = 0;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => {
+      requestCount += 1;
+      const message =
+        requestCount <= 20
+          ? {
+              role: "assistant",
+              tool_calls: [
+                {
+                  id: `call_${requestCount}`,
+                  type: "function",
+                  function: { name: "repeat_lookup", arguments: "{}" },
+                },
+              ],
+            }
+          : { role: "assistant", content: "Completed after twenty tool rounds." };
+      return new Response(JSON.stringify({ choices: [{ message }] }));
+    });
+    const handler = new RequestHandler(tools, {
+      apiKey: "test-key",
+      fetch: fetcher,
+      maxToolRounds: 0,
+      authorizeToolCall: () => true,
+    });
+
+    await expect(
+      handler.request({ model: "gpt-test", messages: [{ role: "user", content: "Continue" }] }),
+    ).resolves.toEqual({ role: "assistant", content: "Completed after twenty tool rounds." });
+    expect(fetcher).toHaveBeenCalledTimes(21);
+  });
+
   it("includes provider error details and redacts key-like values", async () => {
     const response = new Response(
       JSON.stringify({ error: { message: "Invalid API key local-test-key: sk-test-secret1234567890" } }),
@@ -284,6 +328,24 @@ describe("RequestHandler", () => {
     const payload = JSON.parse(String(fetcher.mock.calls[0][1]?.body)) as Record<string, unknown>;
     expect(payload.max_completion_tokens).toBe(512);
     expect(payload).not.toHaveProperty("max_tokens");
+  });
+
+  it("omits the completion-token field when the configured limit is unlimited", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: "Ready" } }] })),
+      );
+    const handler = new RequestHandler(new ToolsAPI(), { apiKey: "test-key", fetch: fetcher });
+
+    await handler.sendChatRequest({
+      model: "gpt-test",
+      messages: [{ role: "user", content: "Hi" }],
+      max_completion_tokens: undefined,
+    });
+
+    const payload = JSON.parse(String(fetcher.mock.calls[0][1]?.body)) as Record<string, unknown>;
+    expect(payload).not.toHaveProperty("max_completion_tokens");
   });
 
   it("retries reasoning-model tool requests with reasoning_effort none when required", async () => {

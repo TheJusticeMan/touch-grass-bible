@@ -16,7 +16,7 @@ A local-first Bible reading and study app built around a searchable command pale
 ## Using the app
 
 - Open the command palette from the floating navigation control or a contextual verse action. The Settings shortcut help currently mentions `Ctrl+Enter`, but the global binding in `src/main.ts` is commented out; do not rely on it until implemented.
-- Use the palette's navigator/search field to choose categories, search commands, and move through results. Arrow keys move selection, Enter selects, Escape closes or clears the query, and Backspace goes back when the query is empty.
+- Use the palette's navigator/search field to choose categories, search commands, and move through results. In **Go to verse**, type a reference such as `John 3:16` or browse by book and chapter. Arrow keys move selection, Enter selects, Escape closes or clears the query, and Backspace goes back when the query is empty.
 - Select a verse to expose its contextual actions. The default workspace includes Scripture, Journal, and Knowledge Base panels; tabs and panels can be rearranged.
 
 ## Development

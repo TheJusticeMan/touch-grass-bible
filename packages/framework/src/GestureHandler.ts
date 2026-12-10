@@ -8,8 +8,8 @@ const { div } = van.tags;
  * Represents a command that can be triggered by a gesture.
  *
  * @property name - The display name of the gesture command.
- * @property commandId - The unique identifier for the command to execute.
- * @property gesturePath - The path or pattern representing the gesture.
+ * @property id - The unique identifier for the command to execute.
+ * @property gesturePath - A JSON-encoded array of `[x, y]` coordinate pairs.
  */
 export interface GestureCommand {
   name: string;
@@ -36,6 +36,15 @@ export interface GestureCommand {
  * 5. Executes associated command or triggers unknown gesture callback
  */
 
+/**
+ * Draws a temporary visual line between two screen positions.
+ *
+ * The line fades and is removed automatically after `lifeTime` milliseconds.
+ *
+ * @param start - Starting position of the line.
+ * @param end - Ending position of the line.
+ * @param lifeTime - Duration in milliseconds before the line is removed.
+ */
 function drawTempline(start: Offset, end: Offset, lifeTime = 1000): void {
   const delta = end.subtract(start);
   const length = Math.sqrt(delta.x * delta.x + delta.y * delta.y);
@@ -49,6 +58,12 @@ function drawTempline(start: Offset, end: Offset, lifeTime = 1000): void {
   requestAnimationFrame(() => requestAnimationFrame(() => line.classList.add("is-fading")));
   setTimeout(() => line.remove(), lifeTime);
 }
+/**
+ * Translates a gesture path to the origin and resamples it to 40 points.
+ *
+ * @param line - Points recorded while the user was drawing.
+ * @returns A normalized, evenly resampled gesture path.
+ */
 function normalizeLine(line: Offset[]): Offset[] {
   if (line.length === 0) return [];
   const start = line[0];
@@ -56,6 +71,12 @@ function normalizeLine(line: Offset[]): Offset[] {
   return resample(translated, 40);
 }
 
+/**
+ * Calculates the total Euclidean length of a line.
+ *
+ * @param line - Points that form the line.
+ * @returns The sum of all segment lengths.
+ */
 function getLength(line: Offset[]): number {
   let length = 0;
   for (let i = 0; i < line.length - 1; i++) {
@@ -64,6 +85,13 @@ function getLength(line: Offset[]): number {
   return length;
 }
 
+/**
+ * Redistributes line points at equal distances along the path.
+ *
+ * @param line - Source points of the line.
+ * @param n - Number of points to produce.
+ * @returns An evenly spaced copy of the line containing `n` points.
+ */
 function resample(line: Offset[], n: number): Offset[] {
   if (line.length === 0) return [];
   if (line.length === 1) {
@@ -149,6 +177,13 @@ export function getGestureIcon(gesture: GestureCommand): IconNode {
   return iconNode;
 }
 
+/**
+ * Compares two gesture paths by averaging the angular differences of their segments.
+ *
+ * @param line1 - First normalized gesture path.
+ * @param line2 - Second normalized gesture path.
+ * @returns The average segment angle difference in radians.
+ */
 function calculateDifference(line1: Offset[], line2: Offset[]): number {
   const n = Math.min(line1.length, line2.length);
   let diff = 0;
@@ -164,6 +199,9 @@ function calculateDifference(line1: Offset[], line2: Offset[]): number {
   return diff / n;
 }
 
+/**
+ * Event bindings and reactive values returned by {@link gesturehandler}.
+ */
 type GestureHandlerReturnValue = {
   style: () => string;
   class: () => string;
@@ -171,6 +209,15 @@ type GestureHandlerReturnValue = {
   onmousedown: (event: MouseEvent) => void;
 };
 
+/**
+ * Creates mouse and touch gesture event handlers for an element.
+ *
+ * @param gestureCommands - Known gestures to compare against the drawn path.
+ * @param onUnknown - Called when the drawn path is too short or does not match a known gesture.
+ * @param onMatch - Called with the best matching gesture command. Defaults to a no-op.
+ * @param className - Additional CSS classes to apply to the handled element.
+ * @returns Gesture state style/class getters and mouse/touch start handlers.
+ */
 export function gesturehandler(
   gestureCommands: GestureCommand[],
   onUnknown: (line: Offset[], gestureCommand: GestureCommand | null) => void,

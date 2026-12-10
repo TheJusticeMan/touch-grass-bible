@@ -32,7 +32,7 @@
     "dev:app": "npm run dev --workspace=@touchgrass/app",
     "dev:watch": "APP_TARGET=capacitor node esbuild.config.mjs",
     "dev:capacitor": "npm run data:prepare && concurrently --kill-others-on-fail --names BUILD,SERVE --prefix-colors cyan,green \"npm run dev:watch\" \"npm run serve\"",
-    "serve": "live-server ./dist --port=3000 --browser=firefox",
+    "serve": "node scripts/dev/serve.mjs",
     "build": "npm run build:bundle:capacitor",
     "build:framework": "npm run build --workspace=@touchgrass/framework",
     "build:app": "npm run build --workspace=@touchgrass/app",

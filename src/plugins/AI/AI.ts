@@ -94,6 +94,8 @@ interface AIPluginSettings {
   aiApiKey: string;
   aiEndpoint: string;
   aiModel: string;
+  aiMaxTokens: number;
+  aiMaxToolRounds: number;
   aiTrustedTools: string[];
   aiTrustAllTools: boolean;
 }
@@ -102,9 +104,17 @@ const defaultAISettings: AIPluginSettings = {
   aiApiKey: "",
   aiEndpoint: "https://api.openai.com/v1/chat/completions",
   aiModel: "gpt-4.1-nano",
+  aiMaxTokens: 2000,
+  aiMaxToolRounds: 16,
   aiTrustedTools: [],
   aiTrustAllTools: false,
 };
+
+function normalizeNonNegativeInteger(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value)
+    : fallback;
+}
 
 const AI_MODEL_PRESETS = ["gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1", "gpt-6-luna"].map(model => ({
   label: model,
@@ -237,10 +247,24 @@ export default class AIPlugin extends Plugin {
         typeof saved.aiModel === "string" && saved.aiModel.trim()
           ? saved.aiModel.trim()
           : defaultAISettings.aiModel,
+      aiMaxTokens: normalizeNonNegativeInteger(saved.aiMaxTokens, defaultAISettings.aiMaxTokens),
+      aiMaxToolRounds: normalizeNonNegativeInteger(saved.aiMaxToolRounds, defaultAISettings.aiMaxToolRounds),
       aiTrustedTools: Array.isArray(saved.aiTrustedTools)
         ? Array.from(new Set(saved.aiTrustedTools.filter((name): name is string => typeof name === "string")))
         : [],
       aiTrustAllTools: saved.aiTrustAllTools === true,
+    });
+
+    van.derive(() => {
+      const value = this.settings.aiMaxTokens.val;
+      const normalized = normalizeNonNegativeInteger(value, defaultAISettings.aiMaxTokens);
+      if (value !== normalized) this.settings.aiMaxTokens.val = normalized;
+    });
+    van.derive(() => {
+      const value = this.settings.aiMaxToolRounds.val;
+      const normalized = normalizeNonNegativeInteger(value, defaultAISettings.aiMaxToolRounds);
+      if (value !== normalized) this.settings.aiMaxToolRounds.val = normalized;
+      this.chat.maxToolRounds = normalized;
     });
 
     this.reactiveThrottleSaveSettings(this.settings);
@@ -294,7 +318,7 @@ export default class AIPlugin extends Plugin {
             {
               model: this.settings.aiModel.val,
               messages: [{ role: "user", content: prompt }],
-              max_completion_tokens: 1000,
+              max_completion_tokens: this.getMaxCompletionTokens(),
               stream: true,
             },
             delta => {
@@ -349,6 +373,20 @@ export default class AIPlugin extends Plugin {
             type: "select",
             value: this.settings.aiModel,
             options: modelOptions,
+          },
+          {
+            kind: "setting",
+            label: "Maximum response tokens",
+            description: "Maximum completion tokens per AI request. Set to 0 for no limit.",
+            type: "number",
+            value: this.settings.aiMaxTokens,
+          },
+          {
+            kind: "setting",
+            label: "Maximum tool rounds",
+            description: "Maximum tool-call rounds per request. Set to 0 for no limit.",
+            type: "number",
+            value: this.settings.aiMaxToolRounds,
           },
           {
             kind: "action",
@@ -520,6 +558,11 @@ export default class AIPlugin extends Plugin {
 
   openAIChatView(): void {
     this.app.workspace.layout.findOrCreateViewById(AIChatViewID);
+  }
+
+  getMaxCompletionTokens(): number | undefined {
+    const limit = this.settings.aiMaxTokens.val;
+    return limit === 0 ? undefined : limit;
   }
 
   isKnowledgeBaseAvailable(): boolean {
@@ -789,7 +832,7 @@ export default class AIPlugin extends Plugin {
           content: prompt,
         },
       ],
-      max_completion_tokens: 500,
+      max_completion_tokens: this.getMaxCompletionTokens(),
       stream: false,
     });
 
@@ -1046,7 +1089,7 @@ class AICommandPalette extends CommandCategory<string> {
             {
               model: this.plugin.settings.aiModel.val,
               messages: [{ role: "user", content: contextPrompt }],
-              max_completion_tokens: 1000,
+              max_completion_tokens: this.plugin.getMaxCompletionTokens(),
               stream: true,
             },
             delta => {

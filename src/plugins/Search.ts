@@ -137,8 +137,9 @@ class BibleSearchCategory extends CommandCategory<VerseRef> {
  * @see BibleMatch
  * @see BibleSearchPlugin
  */
-class GoToVerseCategory extends CommandCategory<BibleMatch> {
+export class GoToVerseCategory extends CommandCategory<BibleMatch> {
   allItems = van.state<BibleMatch[]>([]);
+  searchPlaceholder = "Type a reference (e.g. John 3:16)";
   criteria: Array<(item: BibleMatch) => string> = [
     cmd => `${cmd.book}${cmd.chapter ? ` ${cmd.chapter}` : ""}${cmd.verse ? `:${cmd.verse}` : ""}`,
   ];
@@ -147,7 +148,7 @@ class GoToVerseCategory extends CommandCategory<BibleMatch> {
     state: stateMapping<CommandPaletteState>,
     public plugin: BibleSearchPlugin,
   ) {
-    super(state, "Go to verse", "Navigate to a specific verse in the Bible");
+    super(state, "Go to verse", "Navigate by reference or browse books and chapters");
   }
 
   getItems(): BibleMatch[] {

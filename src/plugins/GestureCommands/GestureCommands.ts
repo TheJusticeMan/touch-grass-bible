@@ -60,9 +60,7 @@ export default class GesturePlugin extends Plugin {
           },
           ({ id }) => {
             const matched = this.settings.commandGestures.val.find(gesture => gesture.id === id);
-            if (!matched) {
-              this.app.console.warn(`Gesture command with id "${id}" not found.`);
-            }
+            if (!matched) this.app.console.warn(`Gesture command with id "${id}" not found.`);
           },
           "gesture-button",
         ),

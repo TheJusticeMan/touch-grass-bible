@@ -267,7 +267,7 @@ export class AIChatView extends View {
         {
           model: this.plugin.settings.aiModel.val,
           messages: requestMessages,
-          max_completion_tokens: 2000,
+          max_completion_tokens: this.plugin.getMaxCompletionTokens(),
           stream: true,
           signal: controller.signal,
           onToolActivity: (activityText, toolName) => {

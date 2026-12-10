@@ -28,13 +28,16 @@ if (typeof Range !== "undefined" && typeof Range.prototype.getClientRects !== "f
 function makeChatPlugin(
   request: (options: ChatRequestOptions, onDelta?: StreamCallback) => Promise<ChatResponse>,
 ) {
+  const aiMaxTokens = van.state(2000);
   return {
     settings: {
       aiApiKey: van.state("test-key"),
       aiEndpoint: van.state("https://example.test/v1/chat/completions"),
       aiModel: van.state("test-model"),
+      aiMaxTokens,
       aiTrustedTools: van.state([]),
     },
+    getMaxCompletionTokens: () => (aiMaxTokens.val === 0 ? undefined : aiMaxTokens.val),
     chat: {
       apiKey: "",
       endpoint: "",
@@ -98,6 +101,7 @@ describe("AIChatView", () => {
     await vi.waitFor(() => expect(view.isSending.val).toBe(false));
 
     const options = request.mock.calls[0][0];
+    expect(options.max_completion_tokens).toBe(2000);
     expect(options.messages[0]).toMatchObject({ role: "system" });
     expect(options.messages.at(-1)).toEqual({ role: "user", content: "What does John 3:16 say in context?" });
     await vi.waitFor(() => expect(view.messages.val[1].content).toContain("Read John 3:16"));
@@ -110,6 +114,25 @@ describe("AIChatView", () => {
       view.el.querySelectorAll(".ai-chat-message-content .cm-content[contenteditable='false']"),
     ).toHaveLength(2);
     expect(view.status.val).toBe("Ready");
+  });
+
+  it("omits the token limit when configured as zero", async () => {
+    const request = vi
+      .fn<(options: ChatRequestOptions) => Promise<ChatResponse>>()
+      .mockResolvedValue({ role: "assistant", content: "Unlimited" });
+    const plugin = makeChatPlugin(request);
+    plugin.settings.aiMaxTokens.val = 0;
+    const view = new AIChatView(plugin);
+    mountedViews.push(view);
+    document.body.append(view.el);
+
+    view.draft.val = "Explain a passage";
+    view.el
+      .querySelector<HTMLFormElement>(".ai-chat-composer")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(view.isSending.val).toBe(false));
+    expect(request.mock.calls[0][0].max_completion_tokens).toBeUndefined();
   });
 
   it("inserts a newline on Enter without sending", async () => {

@@ -35,6 +35,10 @@ class EmptyCategory extends CommandCategory<string> {
   }
 }
 
+class HintCategory extends EmptyCategory {
+  searchPlaceholder = "Type a reference (e.g. John 3:16)";
+}
+
 function makeAppStub() {
   const app = {
     platformBridge: {},
@@ -67,6 +71,23 @@ function activeCategoryTitles(): string[] {
 afterEach(() => document.body.replaceChildren());
 
 describe("active category rows", () => {
+  test("uses a category-specific search placeholder", async () => {
+    Platform.isWideScreen.val = true;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const { palette } = makeAppStub();
+    palette.registerPalette({
+      id: "reference-entry",
+      cfn: ({ state }) => new HintCategory(state, "Go to verse"),
+    });
+
+    palette.open({ topCategory: "reference-entry" });
+    await flushMicrotasks(3);
+
+    expect(document.querySelector<HTMLInputElement>(".palette-search")?.placeholder).toBe(
+      "Type a reference (e.g. John 3:16)",
+    );
+  });
+
   test("highlights the active category in the navigator list reactively", async () => {
     Platform.isWideScreen.val = true;
     HTMLElement.prototype.scrollIntoView = vi.fn();
