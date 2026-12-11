@@ -178,6 +178,12 @@
   font-size: inherit;
 }
 
+.ai-chat-status {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs, 0.78rem);
+}
+
 .ai-chat-composer {
   display: flex;
   flex: none;

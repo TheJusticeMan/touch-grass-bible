@@ -111,9 +111,7 @@ const defaultAISettings: AIPluginSettings = {
 };
 
 function normalizeNonNegativeInteger(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? Math.floor(value)
-    : fallback;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
 }
 
 const AI_MODEL_PRESETS = ["gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1", "gpt-6-luna"].map(model => ({

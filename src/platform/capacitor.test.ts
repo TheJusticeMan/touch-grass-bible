@@ -4,6 +4,9 @@ const capacitorMocks = vi.hoisted(() => ({
   mkdir: vi.fn(),
   readFile: vi.fn(),
   writeFile: vi.fn(),
+  appAddListener: vi.fn(),
+  appExitApp: vi.fn(),
+  backButtonListener: undefined as ((event: { canGoBack: boolean }) => void) | undefined,
 }));
 
 vi.mock("@capacitor/filesystem", () => ({
@@ -17,6 +20,13 @@ vi.mock("@capacitor/filesystem", () => ({
   Filesystem: capacitorMocks,
 }));
 
+vi.mock("@capacitor/app", () => ({
+  App: {
+    addListener: capacitorMocks.appAddListener,
+    exitApp: capacitorMocks.appExitApp,
+  },
+}));
+
 import { createPlatformBridge } from "./capacitor";
 
 describe("capacitor platform bridge", () => {
@@ -25,6 +35,12 @@ describe("capacitor platform bridge", () => {
     capacitorMocks.mkdir.mockResolvedValue(undefined);
     capacitorMocks.readFile.mockResolvedValue({ data: "contents" });
     capacitorMocks.writeFile.mockResolvedValue(undefined);
+    capacitorMocks.appExitApp.mockResolvedValue(undefined);
+    capacitorMocks.backButtonListener = undefined;
+    capacitorMocks.appAddListener.mockImplementation(async (_event, listener) => {
+      capacitorMocks.backButtonListener = listener;
+      return { remove: vi.fn() };
+    });
     vi.stubGlobal("fetch", vi.fn());
   });
 
@@ -123,6 +139,29 @@ describe("capacitor platform bridge", () => {
     );
 
     expect(fetch).toHaveBeenCalledWith("/assets/translations/YLT.json");
+  });
+
+  test("uses web history for native back and exits only when nothing can go back", async () => {
+    const historyBack = vi.fn();
+    vi.stubGlobal("window", { history: { back: historyBack } });
+    const bridge = createPlatformBridge();
+    const handleFloatingBack = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+
+    await bridge.registerBackButtonHandler?.(handleFloatingBack);
+
+    expect(capacitorMocks.appAddListener).toHaveBeenCalledWith("backButton", expect.any(Function));
+    expect(capacitorMocks.backButtonListener).toBeDefined();
+    capacitorMocks.backButtonListener?.({ canGoBack: false });
+    expect(historyBack).toHaveBeenCalledOnce();
+    expect(capacitorMocks.appExitApp).not.toHaveBeenCalled();
+
+    capacitorMocks.backButtonListener?.({ canGoBack: true });
+    expect(historyBack).toHaveBeenCalledTimes(2);
+    expect(capacitorMocks.appExitApp).not.toHaveBeenCalled();
+
+    capacitorMocks.backButtonListener?.({ canGoBack: false });
+    expect(capacitorMocks.appExitApp).toHaveBeenCalledOnce();
+    vi.unstubAllGlobals();
   });
 
   test("reads binary files as Uint8Array", async () => {

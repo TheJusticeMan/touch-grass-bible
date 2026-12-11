@@ -4,7 +4,7 @@ App features live under `src/plugins/` and are registered by `TouchGrassBibleApp
 
 ## Feature groups
 
-- **Scripture navigation and study:** `Search.ts` (full-text search and go-to-verse), `TSK.ts` (Treasury of Scripture Knowledge cross-references), `TopicalBible.ts` (OpenBible topics), `NavesTopicalBible/` (Nave topical index), and `Translations.ts`.
+- **Scripture navigation and study:** `Search.ts` (full-text search and go-to-verse), `TSK.ts` (Treasury of Scripture Knowledge cross-references), `TopicalBible.ts` (OpenBible topics), `NavesTopicalBible/` (Nave topical index), `Translations.ts`, and `StrongDefinitions/` (offline Strong's Hebrew and Greek lexicon).
 - **Personal study/workspace:** `KnowledgeBase/` (topic/verse organization and views), `Journal/` (journal view and verse actions), and `ReadingPlans.ts`.
 - **Reading interaction:** `Share.ts`, `GestureCommands/`, `Appearance.ts`, and `BibleMap/`.
 - **Optional AI:** `AI/` contains assistant/chat views and semantic search. Provider configuration and generated embedding assets affect availability.

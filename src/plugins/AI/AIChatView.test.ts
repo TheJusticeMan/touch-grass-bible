@@ -66,6 +66,7 @@ afterEach(() => {
   });
   document.body.replaceChildren();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("AIChatView", () => {
@@ -114,6 +115,91 @@ describe("AIChatView", () => {
       view.el.querySelectorAll(".ai-chat-message-content .cm-content[contenteditable='false']"),
     ).toHaveLength(2);
     expect(view.status.val).toBe("Ready");
+  });
+
+  it("opens useful actions from user messages, including copy, select, and reuse", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { clipboard: { writeText } }));
+    const request = vi
+      .fn<(options: ChatRequestOptions) => Promise<ChatResponse>>()
+      .mockResolvedValue({ role: "assistant", content: "A repeated answer." });
+    const view = new AIChatView(makeChatPlugin(request));
+    mountedViews.push(view);
+    document.body.append(view.el);
+    view.messages.val = [
+      { role: "user", content: "Explain **grace**." },
+      { role: "assistant", content: "Grace is a gift." },
+    ];
+    await vi.waitFor(() => expect(view.el.querySelector(".ai-chat-message.is-user")).not.toBeNull());
+
+    const bubble = view.el.querySelector<HTMLElement>(".ai-chat-message.is-user")!;
+    bubble.click();
+    const menuLabels = () =>
+      Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item .menu-title")).map(
+        item => item.textContent,
+      );
+    expect(menuLabels()).toEqual(["Copy", "Copy Markdown", "Select", "Use as prompt", "Resend message"]);
+    document.body.querySelector<HTMLElement>(".context-menu .menu-item")!.click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("Explain grace."));
+
+    bubble.click();
+    Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
+      .find(item => item.querySelector(".menu-title")?.textContent === "Copy Markdown")!
+      .click();
+    await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith("Explain **grace**."));
+
+    bubble.click();
+    Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
+      .find(item => item.querySelector(".menu-title")?.textContent === "Select")!
+      .click();
+    expect(window.getSelection()?.toString()).toBe("Explain grace.");
+
+    bubble.click();
+    Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
+      .find(item => item.querySelector(".menu-title")?.textContent === "Use as prompt")!
+      .click();
+    expect(view.draft.val).toBe("Explain **grace**.");
+
+    bubble.click();
+    Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
+      .find(item => item.querySelector(".menu-title")?.textContent === "Resend message")!
+      .click();
+    await vi.waitFor(() => expect(view.isSending.val).toBe(false));
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0].messages.at(-1)).toEqual({
+      role: "user",
+      content: "Explain **grace**.",
+    });
+  });
+
+  it("offers regeneration on the latest assistant message", async () => {
+    const request = vi
+      .fn<(options: ChatRequestOptions) => Promise<ChatResponse>>()
+      .mockResolvedValue({ role: "assistant", content: "A clearer answer." });
+    const view = new AIChatView(makeChatPlugin(request));
+    mountedViews.push(view);
+    document.body.append(view.el);
+    view.messages.val = [
+      { role: "user", content: "What does grace mean?" },
+      { role: "assistant", content: "An earlier answer." },
+    ];
+    await vi.waitFor(() => expect(view.el.querySelector(".ai-chat-message.is-assistant")).not.toBeNull());
+
+    view.el.querySelector<HTMLElement>(".ai-chat-message.is-assistant")!.click();
+    const regenerate = Array.from(
+      document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"),
+    ).find(item => item.querySelector(".menu-title")?.textContent === "Regenerate response");
+    expect(regenerate).toBeDefined();
+    regenerate!.click();
+
+    await vi.waitFor(() => expect(view.isSending.val).toBe(false));
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0].messages.at(-1)).toEqual({
+      role: "user",
+      content: "What does grace mean?",
+    });
+    expect(view.messages.val.map(message => message.role)).toEqual(["user", "assistant"]);
+    expect(view.messages.val.at(-1)?.content).toBe("A clearer answer.");
   });
 
   it("omits the token limit when configured as zero", async () => {

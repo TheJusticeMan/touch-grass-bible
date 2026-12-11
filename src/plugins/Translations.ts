@@ -9,8 +9,8 @@ import { createAppTranslationToolsContext } from "./toolContexts";
  * Registers translation selection and passage-comparison capabilities.
  *
  * The plugin exposes a palette category and a tool for listing available
- * translations, plus the `bible_compare_translations` tool. Switching first loads the requested data,
- * updates app translation state, then schedules persistence of app settings.
+ * translations, plus the `bible_compare_translations` tool. Switching first loads the requested data and
+ * then updates the app's current translation state.
  *
  * @remarks
  * Comparison accepts two to five distinct available translation codes and
@@ -33,7 +33,6 @@ export default class TranslationsPlugin extends Plugin {
   async switchTranslation(newTranslation: translation): Promise<void> {
     await this.app.translationManager.loadTranslation(newTranslation);
     this.app.translationState.val = newTranslation;
-    this.app.settingsStore.saveAfterDelay();
   }
 }
 
@@ -42,7 +41,7 @@ export default class TranslationsPlugin extends Plugin {
  *
  * Rows use metadata display names and short names while retaining the canonical
  * translation code as the category item. Selecting a row delegates loading and
- * app-state persistence to `TranslationsPlugin.switchTranslation()`.
+ * app-state updates to `TranslationsPlugin.switchTranslation()`.
  *
  * @see TranslationsPlugin
  * @see TranslationManager

@@ -1,3 +1,4 @@
+import { App as CapacitorApp } from "@capacitor/app";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import type { PlatformBridge } from "./types";
 
@@ -151,6 +152,15 @@ async function fetchAssetText(path: string): Promise<string> {
 export function createPlatformBridge(): PlatformBridge {
   return {
     target: "capacitor",
+    async registerBackButtonHandler(shouldHandleBack) {
+      await CapacitorApp.addListener("backButton", ({ canGoBack }) => {
+        if (shouldHandleBack() || canGoBack) {
+          window.history.back();
+        } else {
+          void CapacitorApp.exitApp().catch(error => console.error("Failed to exit after hardware back.", error));
+        }
+      });
+    },
     storage: {
       async getItem(key: string): Promise<string | null> {
         return readStorageItem(key);

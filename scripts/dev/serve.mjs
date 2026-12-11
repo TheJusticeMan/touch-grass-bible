@@ -1,7 +1,7 @@
-import { accessSync, constants } from "node:fs";
-import { spawn } from "node:child_process";
-import path from "node:path";
 import liveServer from "live-server";
+import { spawn } from "node:child_process";
+import { accessSync, constants } from "node:fs";
+import path from "node:path";
 
 const host = process.env.HOST || "0.0.0.0";
 const port = process.env.PORT ? Number(process.env.PORT) : 3000;
@@ -22,9 +22,8 @@ function findExecutable(command) {
     return isExecutable(resolved) ? resolved : null;
   }
 
-  const extensions = process.platform === "win32"
-    ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";")
-    : [""];
+  const extensions =
+    process.platform === "win32" ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";") : [""];
   for (const directory of (process.env.PATH || "").split(path.delimiter)) {
     for (const extension of extensions) {
       const hasExtension = extension && command.toLowerCase().endsWith(extension.toLowerCase());
@@ -49,16 +48,21 @@ function findChrome() {
     if (isExecutable(macChrome)) return macChrome;
   }
   if (process.platform === "win32") {
-    for (const base of [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA]) {
+    for (const base of [
+      process.env.PROGRAMFILES,
+      process.env["PROGRAMFILES(X86)"],
+      process.env.LOCALAPPDATA,
+    ]) {
       if (!base) continue;
       const candidate = path.join(base, "Google", "Chrome", "Application", "chrome.exe");
       if (isExecutable(candidate)) return candidate;
     }
   }
 
-  const commands = process.platform === "win32"
-    ? ["chrome.exe"]
-    : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"];
+  const commands =
+    process.platform === "win32"
+      ? ["chrome.exe"]
+      : ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"];
   for (const command of commands) {
     const candidate = findExecutable(command);
     if (candidate) return candidate;
@@ -91,7 +95,7 @@ const startupCheck = setInterval(() => {
     detached: process.platform !== "win32",
     stdio: "ignore",
   });
-  browser.once("error", (error) => {
+  browser.once("error", error => {
     console.warn(`Could not launch Chrome (${error.message}); open ${url} manually.`);
   });
   browser.unref();

@@ -10,6 +10,8 @@ const translationsSourceDir = join(root, "data", "translations");
 const translationsDestDir = join(destDir, "translations");
 const mapSourcePath = join(root, "data", "bible-map-umap.json");
 const mapDestPath = join(destDir, "bible-map-umap.json");
+const strongsSourcePath = join(root, "data", "strongs-definitions.json");
+const strongsDestPath = join(destDir, "strongs-definitions.json");
 mkdirSync(destDir, { recursive: true });
 mkdirSync(translationsDestDir, { recursive: true });
 
@@ -68,6 +70,11 @@ if (existsSync(translationsSourceDir)) {
 
 if (existsSync(mapSourcePath)) {
   copyFileSync(mapSourcePath, mapDestPath);
+  copied += 1;
+}
+
+if (existsSync(strongsSourcePath)) {
+  copyFileSync(strongsSourcePath, strongsDestPath);
   copied += 1;
 }
 

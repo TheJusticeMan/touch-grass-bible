@@ -80,6 +80,15 @@ export class AIChatView extends View {
         div({ class: "ai-chat-thread" }, () => this.renderMessages()),
       ),
       div({ class: "ai-chat-error", role: "alert", hidden: () => !this.error.val }, this.error),
+      div(
+        {
+          class: "ai-chat-status",
+          role: "status",
+          "aria-live": "polite",
+          hidden: () => !this.status.val || this.status.val === "Ready",
+        },
+        () => this.status.val,
+      ),
       form(
         {
           class: "ai-chat-composer",
@@ -175,7 +184,11 @@ export class AIChatView extends View {
       ),
       ...messages.map((message, index) =>
         div(
-          { class: `ai-chat-message is-${message.role}` },
+          {
+            class: `ai-chat-message is-${message.role}`,
+            title: "Click for message actions",
+            onclick: (event: MouseEvent) => this.openMessageMenu(event, index, message),
+          },
           message.toolActivities?.length
             ? details(
                 {
@@ -209,6 +222,110 @@ export class AIChatView extends View {
         li({ class: "ai-chat-tool-entry" }, code(toolName), span(activityText)),
       ),
     );
+  }
+
+  private openMessageMenu(event: MouseEvent, index: number, message: ChatViewMessage): void {
+    if (event.target instanceof Element && event.target.closest("a, button, summary")) return;
+    event.stopPropagation();
+    const items = [
+      { label: "Copy", action: () => void this.copyMessage(index, false) },
+      { label: "Copy Markdown", action: () => void this.copyMessage(index, true) },
+      { label: "Select", action: () => this.selectMessage(index) },
+      { label: "Use as prompt", action: () => this.useMessageAsPrompt(index) },
+    ];
+    if (message.role === "user" && this.canResendUserMessage(index)) {
+      items.push({ label: "Resend message", action: () => this.resendUserMessage(index) });
+    }
+    if (message.role === "assistant" && this.canRegenerateResponse(index)) {
+      items.push({ label: "Regenerate response", action: () => this.regenerateResponse(index) });
+    }
+    menu(event, items);
+  }
+
+  private async copyMessage(index: number, markdown: boolean): Promise<void> {
+    const message = this.messages.val[index];
+    if (!message) return;
+    const content = this.el.querySelectorAll<HTMLElement>(".ai-chat-message-content")[index];
+    const text = markdown
+      ? (message.content ?? "")
+      : content?.innerText?.trim() || content?.textContent?.trim() || message.content || "";
+    if (!navigator.clipboard?.writeText) {
+      this.error.val = "Clipboard access is unavailable in this browser.";
+      this.status.val = "Copy failed";
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      this.error.val = "";
+      this.status.val = markdown ? "Markdown copied to clipboard." : "Message copied to clipboard.";
+    } catch (error) {
+      this.error.val = `Could not copy this message: ${error instanceof Error ? error.message : String(error)}`;
+      this.status.val = "Copy failed";
+    }
+  }
+
+  private selectMessage(index: number): void {
+    const content = this.el.querySelectorAll<HTMLElement>(".ai-chat-message-content")[index];
+    const selection = window.getSelection();
+    if (!content || !selection) return;
+    const range = document.createRange();
+    range.selectNodeContents(content);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    this.status.val = "Message text selected.";
+  }
+
+  private useMessageAsPrompt(index: number): void {
+    const message = this.messages.val[index];
+    if (!message) return;
+    this.draft.val = message.content ?? "";
+    this.status.val = "Message copied to the composer.";
+    this.focusInput();
+  }
+
+  private canResendUserMessage(index: number): boolean {
+    const messages = this.messages.val;
+    return (
+      !this.isSending.val &&
+      index === messages.length - 2 &&
+      messages[index]?.role === "user" &&
+      messages.at(-1)?.role === "assistant"
+    );
+  }
+
+  private resendUserMessage(index: number): void {
+    const message = this.messages.val[index];
+    if (message?.role !== "user" || !this.canResendUserMessage(index)) return;
+    this.draft.val = message.content ?? "";
+    if (!this.plugin.settings.aiApiKey.val) {
+      void this.sendMessage();
+      return;
+    }
+    this.messages.val = this.messages.val.slice(0, index);
+    void this.sendMessage();
+  }
+
+  private canRegenerateResponse(index: number): boolean {
+    const messages = this.messages.val;
+    return (
+      !this.isSending.val &&
+      index === messages.length - 1 &&
+      messages[index]?.role === "assistant" &&
+      messages[index - 1]?.role === "user"
+    );
+  }
+
+  private regenerateResponse(index: number): void {
+    if (!this.canRegenerateResponse(index)) return;
+    const userMessage = this.messages.val[index - 1];
+    if (userMessage?.role !== "user") return;
+    this.draft.val = userMessage.content ?? "";
+    if (!this.plugin.settings.aiApiKey.val) {
+      void this.sendMessage();
+      return;
+    }
+    this.messages.val = this.messages.val.slice(0, index - 1);
+    void this.sendMessage();
   }
 
   private setToolActivitiesOpen(messageIndex: number, isOpen: boolean): void {

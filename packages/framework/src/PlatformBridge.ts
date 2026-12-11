@@ -43,4 +43,5 @@ export interface PlatformBridge {
   files: PlatformFileAdapter;
   windowControls?: PlatformWindowControls;
   mcpServer?: McpServerControl;
+  registerBackButtonHandler?: (shouldHandleBack: () => boolean) => Promise<void>;
 }

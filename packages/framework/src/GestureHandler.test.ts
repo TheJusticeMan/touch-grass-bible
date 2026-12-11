@@ -13,16 +13,23 @@ describe("gesturehandler", () => {
     const onUnknown = vi.fn();
     const button = van.tags.button(
       gesturehandler(
-        [{ id: "right", name: "Right", gesturePath: JSON.stringify([[0, 0], [100, 0]]) }],
+        [
+          {
+            id: "right",
+            name: "Right",
+            gesturePath: JSON.stringify([
+              [0, 0],
+              [100, 0],
+            ]),
+          },
+        ],
         onUnknown,
         onMatch,
       ),
     );
     document.body.append(button);
 
-    button.dispatchEvent(
-      new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 20, button: 0 }),
-    );
+    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 20, button: 0 }));
 
     document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 110, clientY: 20 }));
     document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
@@ -30,7 +37,10 @@ describe("gesturehandler", () => {
     expect(onMatch).toHaveBeenCalledWith({
       id: "right",
       name: "Right",
-      gesturePath: JSON.stringify([[0, 0], [100, 0]]),
+      gesturePath: JSON.stringify([
+        [0, 0],
+        [100, 0],
+      ]),
     });
     expect(onUnknown).not.toHaveBeenCalled();
   });
@@ -40,9 +50,7 @@ describe("gesturehandler", () => {
     const button = van.tags.button(handlers);
     document.body.append(button);
 
-    button.dispatchEvent(
-      new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 20, button: 0 }),
-    );
+    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: 10, clientY: 20, button: 0 }));
     document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 60, clientY: 20 }));
 
     expect(handlers.style()).toContain("translate:");

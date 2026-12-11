@@ -295,6 +295,8 @@ export class LayoutController {
   };
   activeView: State<View | null> = van.state(null);
   activePanel: State<ViewContainer | null> = van.state(null);
+  /** Called after a floating view is added so the host can record browser history. */
+  onFloatingViewOpened?: () => void;
 
   constructor(defaultLayout: PanelContainerSerialized) {
     this.rootPanel.val = this.deserializePanel(defaultLayout) as PanelContainer;
@@ -666,12 +668,14 @@ export class LayoutController {
       this.removeViewReference(existing);
       existing.parent = this.floatingViews;
       this.floatingViews.children.val = [...this.floatingViews.children.val, van.state(existing)];
+      this.onFloatingViewOpened?.();
       void this.focusActiveView();
       return;
     }
 
     const viewInstance = this.createView(viewTypeId, undefined, initialState);
     this.floatingViews.children.val = [...this.floatingViews.children.val, van.state(viewInstance)];
+    this.onFloatingViewOpened?.();
     viewInstance.onCleanup(
       () =>
         (this.floatingViews.children.val = this.floatingViews.children.val.filter(
@@ -680,6 +684,14 @@ export class LayoutController {
     );
 
     void this.focusActiveView();
+  }
+
+  /** Removes and returns the most recently opened floating view, if present. */
+  closeTopFloatingView(): View | null {
+    const topView = this.floatingViews.children.val.at(-1)?.val;
+    if (!topView) return null;
+    this.removeViewInstance(topView);
+    return topView;
   }
 
   removeViewInstance(viewInstance: View): void {

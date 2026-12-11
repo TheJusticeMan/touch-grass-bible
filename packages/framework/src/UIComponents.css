@@ -92,6 +92,17 @@
 }
 
 /* Contextual action menu anchored to the cursor or a chosen position. */
+.context-menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-menu, 400);
+  pointer-events: none;
+}
+
+.context-menu-backdrop {
+  display: none;
+}
+
 .context-menu {
   position: absolute;
   left: var(--menu-x, 0px);
@@ -106,7 +117,8 @@
   box-shadow: var(--box-shadow-focus);
   backdrop-filter: blur(8px);
   font-family: inherit;
-  z-index: var(--z-menu, 400);
+  z-index: 1;
+  pointer-events: auto;
 
   .menu-item {
     display: flex;
@@ -208,6 +220,17 @@
 }
 
 @media (pointer: coarse) {
+  .context-menu-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: auto;
+    background-color: rgb(0 0 0 / 0.32);
+    backdrop-filter: blur(2px);
+    overscroll-behavior: contain;
+  }
+
   .context-menu {
     position: fixed;
     bottom: 0;
@@ -229,16 +252,6 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
-
-    &::before {
-      content: "";
-      display: block;
-      width: 2.5rem;
-      height: 0.22rem;
-      border-radius: 999px;
-      background-color: var(--color-surface);
-      margin: 0.65rem auto 0.75rem;
-    }
 
     .menu-item {
       padding: 0.85rem 0.75rem;

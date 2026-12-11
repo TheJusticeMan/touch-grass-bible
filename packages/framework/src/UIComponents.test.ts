@@ -1,14 +1,46 @@
 // @vitest-environment jsdom
 import van from "vanjs-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dropdown } from "./UIComponents";
+import { dropdown, menu } from "./UIComponents";
 
 const choices = [
   { label: "Nano", value: "gpt-4.1-nano" },
   { label: "Mini", value: "gpt-4.1-mini" },
 ];
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+describe("menu", () => {
+  it("adds a backdrop behind the menu and removes both when the backdrop is tapped", () => {
+    const disconnect = vi.fn();
+    class TestResizeObserver {
+      observe(): void {}
+      disconnect = disconnect;
+      unobserve(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", TestResizeObserver);
+
+    menu(new MouseEvent("click", { bubbles: true, clientX: 24, clientY: 36 }), [{ label: "Action" }]);
+
+    const backdrop = document.querySelector<HTMLElement>(".context-menu-backdrop");
+    const menuElement = document.querySelector<HTMLElement>(".context-menu");
+    expect(backdrop).not.toBeNull();
+    expect(menuElement?.querySelector(".menu-title")?.textContent).toBe("Action");
+    expect(backdrop?.parentElement).toBe(menuElement?.parentElement);
+    expect(backdrop?.parentElement?.classList.contains("context-menu-layer")).toBe(true);
+    expect(backdrop?.parentElement?.parentElement).toBe(document.body);
+
+    backdrop!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    expect(document.querySelector(".context-menu-layer")).toBeNull();
+    expect(() => backdrop!.dispatchEvent(new MouseEvent("click", { bubbles: true }))).not.toThrow();
+
+    expect(document.querySelector(".context-menu-layer")).toBeNull();
+    expect(disconnect).toHaveBeenCalled();
+  });
+});
 
 describe("dropdown", () => {
   it("creates an accessible native select backed by reactive value and options", async () => {

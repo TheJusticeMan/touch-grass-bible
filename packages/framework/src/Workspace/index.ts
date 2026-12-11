@@ -48,6 +48,9 @@ const AUTO_SAVE_DELAY_MS = 500;
 export class Workspace {
   layout: LayoutController;
   renderer: WorkspaceRenderer;
+  private readonly handleWindowPopState = (): void => {
+    this.layout.closeTopFloatingView();
+  };
   private readonly handleWindowKeyDown = (event: KeyboardEvent): void =>
     this.layout.activeView.val?.handleKeyDown?.(
       event,
@@ -64,6 +67,14 @@ export class Workspace {
     public app: App,
   ) {
     this.layout = new LayoutController(layout);
+    this.layout.onFloatingViewOpened = () => this.app.historyPush?.();
+    window.addEventListener("popstate", this.handleWindowPopState);
+    const registerBackButtonHandler = this.app.platformBridge.registerBackButtonHandler;
+    if (registerBackButtonHandler) {
+      void registerBackButtonHandler(() => this.layout.floatingViews.children.val.length > 0).catch(error =>
+        this.app.console.warn("Failed to register the native back-button handler.", error),
+      );
+    }
 
     const onMobileSettle = (offset: number): void => {
       const rootPanel = this.layout.rootPanel.val;

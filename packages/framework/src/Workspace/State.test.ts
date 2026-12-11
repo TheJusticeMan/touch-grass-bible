@@ -1,5 +1,5 @@
 import van from "vanjs-core";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { LayoutController, View, viewStateController } from "./State";
 import type { PanelContainerSerialized } from "./Types";
 
@@ -350,6 +350,34 @@ function countViewsByType(
   }
   return panel.children.val.reduce((total, child) => total + countViewsByType(child, viewTypeId), 0);
 }
+
+describe("LayoutController - floating view browser history", () => {
+  test("closes only the top floating view and focuses the previous one", async () => {
+    const layout = makeLayout();
+    const bottom = {
+      viewTypeId: "bottom",
+      isSingleton: true,
+      el: { isConnected: false },
+      detach: vi.fn(),
+    } as unknown as View;
+    const top = {
+      viewTypeId: "top",
+      isSingleton: true,
+      el: { isConnected: false },
+      detach: vi.fn(),
+    } as unknown as View;
+    layout.floatingViews.children.val = [van.state(bottom), van.state(top)];
+
+    expect(layout.closeTopFloatingView()).toBe(top);
+    expect(layout.floatingViews.children.val.map(view => view.val)).toEqual([bottom]);
+
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(top.detach).toHaveBeenCalledOnce();
+    expect(bottom.detach).not.toHaveBeenCalled();
+    expect(layout.closeTopFloatingView()).toBe(bottom);
+    expect(layout.closeTopFloatingView()).toBeNull();
+  });
+});
 
 describe("LayoutController - singleton view uniqueness", () => {
   test("addViewToPanel reuses an existing singleton instead of adding duplicates", () => {

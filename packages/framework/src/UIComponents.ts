@@ -114,37 +114,47 @@ export function menu(e: MouseEvent | TouchEvent | PointerEvent, menuItems: MenuI
   const menuY = van.state(anchorY);
   const isLeft = van.state(false);
   const isTop = van.state(false);
-  const menuEl = div(
-    {
-      // 2. Bind the states directly to the class and style attributes using arrow functions
-      class: () =>
-        `context-menu ${isLeft.val ? "is-left" : "is-right"} ${isTop.val ? "is-top" : "is-bottom"}`,
-      style: () => `--menu-x: ${menuX.val}px; --menu-y: ${menuY.val}px;`,
-      onmouseleave: () => (selectedindex.val = -1),
-    },
-    () =>
-      div(
-        items.val.map((item, index) =>
-          div(
-            {
-              class: () => `menu-item${index === selectedindex.val ? " selected" : ""}`,
-              onmousedown: e => e.stopPropagation(),
-              onmouseenter: () => (selectedindex.val = index),
-              onclick: e => {
-                e.stopPropagation();
-                item.action?.(e);
-                hideMenu();
+
+  const menuLayerEl = div(
+    { class: "context-menu-layer" },
+    div({
+      class: "context-menu-backdrop",
+      "aria-hidden": "true",
+      onclick: (event: MouseEvent) => {
+        event.stopPropagation();
+        hideMenu();
+      },
+    }),
+    div(
+      {
+        // 2. Bind the states directly to the class and style attributes using arrow functions
+        class: () =>
+          `context-menu ${isLeft.val ? "is-left" : "is-right"} ${isTop.val ? "is-top" : "is-bottom"}`,
+        style: () => `--menu-x: ${menuX.val}px; --menu-y: ${menuY.val}px;`,
+        onmouseleave: () => (selectedindex.val = -1),
+      },
+      () =>
+        div(
+          items.val.map((item, index) =>
+            div(
+              {
+                class: () => `menu-item${index === selectedindex.val ? " selected" : ""}`,
+                onmousedown: e => e.stopPropagation(),
+                onmouseenter: () => (selectedindex.val = index),
+                onclick: e => {
+                  e.stopPropagation();
+                  item.action?.(e);
+                  hideMenu();
+                },
               },
-            },
-            item.icon ? renderIcon(item.icon) : null,
-            div({ class: "menu-title" }, item.label),
-            item.description ? div({ class: "menu-description" }, item.description) : null,
+              item.icon ? renderIcon(item.icon) : null,
+              div({ class: "menu-title" }, item.label),
+              item.description ? div({ class: "menu-description" }, item.description) : null,
+            ),
           ),
         ),
-      ),
+    ),
   );
-
-  van.add(document.body, menuEl);
 
   const resizeObserver = new ResizeObserver(entries => {
     for (const entry of entries) {
@@ -170,7 +180,7 @@ export function menu(e: MouseEvent | TouchEvent | PointerEvent, menuItems: MenuI
   });
 
   const hideMenu = () => {
-    document.body.removeChild(menuEl);
+    if (menuLayerEl.parentElement === document.body) document.body.removeChild(menuLayerEl);
     resizeObserver.disconnect();
     document.removeEventListener("mousedown", hideMenu);
     document.removeEventListener("keydown", keydownHandler);
@@ -188,10 +198,12 @@ export function menu(e: MouseEvent | TouchEvent | PointerEvent, menuItems: MenuI
     }
   };
 
+  van.add(document.body, menuLayerEl);
+
   document.addEventListener("mousedown", hideMenu);
   document.addEventListener("keydown", keydownHandler);
 
-  resizeObserver.observe(menuEl);
+  resizeObserver.observe(menuLayerEl.children[1]);
 
   return items;
 }

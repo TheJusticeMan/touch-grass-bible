@@ -1,8 +1,8 @@
 import { van, type CommandPaletteState, type stateMapping } from "@touchgrass/framework";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { VerseRef, type bibleData } from "../models/VerseRef";
 import type BibleSearchPlugin from "./Search";
 import { GoToVerseCategory } from "./Search";
-import { VerseRef, type bibleData } from "../models/VerseRef";
 
 const johnChapter3 = ["", ...Array.from({ length: 16 }, (_, index) => `John 3:${index + 1}`)];
 const mockBible: bibleData = {

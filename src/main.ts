@@ -31,6 +31,7 @@ import {
   ReadingPlansPlugin,
   SettingsPlugin,
   SharePlugin,
+  StrongDefinitionsPlugin,
   TopicalBiblePlugin,
   TranslationsPlugin,
   TSKPlugin,
@@ -245,6 +246,15 @@ export default class TouchGrassBibleApp extends App {
           id: "share",
           name: "Share",
           description: "Share verses via external links.",
+          version: "1.0.0",
+        },
+      },
+      {
+        pluginClass: StrongDefinitionsPlugin,
+        manifest: {
+          id: "strongs-definitions",
+          name: "Strong's Definitions",
+          description: "Search Hebrew and Greek Strong's definitions.",
           version: "1.0.0",
         },
       },

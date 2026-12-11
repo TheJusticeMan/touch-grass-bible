@@ -11,6 +11,7 @@ export { default as ReadingPlansPlugin } from "./ReadingPlans";
 export { default as BibleSearchPlugin } from "./Search";
 export { default as SettingsPlugin } from "./Settings";
 export { default as SharePlugin } from "./Share";
+export { default as StrongDefinitionsPlugin } from "./StrongDefinitions/StrongDefinitions";
 export { default as TopicalBiblePlugin } from "./TopicalBible";
 export { default as TranslationsPlugin } from "./Translations";
 export { default as TSKPlugin } from "./TSK";
