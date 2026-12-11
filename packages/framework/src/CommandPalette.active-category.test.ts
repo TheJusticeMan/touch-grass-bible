@@ -71,6 +71,23 @@ function activeCategoryTitles(): string[] {
 afterEach(() => document.body.replaceChildren());
 
 describe("active category rows", () => {
+  test("places a palette menu button beside the search input", async () => {
+    Platform.isWideScreen.val = true;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const { palette } = makeAppStub();
+
+    palette.open();
+    await flushMicrotasks(2);
+
+    const row = document.querySelector(".palette-search-row");
+    const input = row?.querySelector<HTMLInputElement>(".palette-search");
+    const menuButton = row?.querySelector<HTMLButtonElement>(".palette-menu-button");
+
+    expect(row).not.toBeNull();
+    expect(input).not.toBeNull();
+    expect(menuButton?.getAttribute("aria-label")).toBe("Open palette menu");
+  });
+
   test("uses a category-specific search placeholder", async () => {
     Platform.isWideScreen.val = true;
     HTMLElement.prototype.scrollIntoView = vi.fn();

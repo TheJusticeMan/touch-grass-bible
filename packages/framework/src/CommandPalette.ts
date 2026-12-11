@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, IconNode, X } from "lucide";
+import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, IconNode, Menu, X } from "lucide";
 import van, { ChildDom, State } from "vanjs-core";
 import { App } from "./App";
 import "./CommandPalette.css";
@@ -11,7 +11,7 @@ import { touchDragger } from "./Event";
 import { highlight, HighlightRule } from "./highlighter";
 import { Platform } from "./Platform";
 import { mergeReactive, reactive, stateMapping } from "./reactive";
-import { renderIcon, toggle } from "./UIComponents";
+import { menu, renderIcon, toggle } from "./UIComponents";
 import { View } from "./Workspace";
 
 const { button, div, input, br, span } = van.tags;
@@ -796,43 +796,47 @@ export class CommandPalette extends View<CommandPaletteState> {
         }),
       },
       div(
-        { class: "palette-header" },
+        { class: "palette-search-row" },
+        input({
+          placeholder: () => this.getSearchPlaceholder(),
+          type: "search",
+          class: "palette-search",
+          value: this.state.query,
+          oninput: e => (this.state.query.val = (e.target as HTMLInputElement).value),
+          onfocus: () => (this.isFocusedSearchInput = true),
+        }),
         button(
           {
-            class: "icon-action",
-            title: "Back to previous context",
-            onclick: () => {
-              if (!this.undo()) this.close();
-              else this.saveState();
-            },
+            type: "button",
+            class: "palette-menu-button icon-action",
+            title: "Open palette menu",
+            "aria-label": "Open palette menu",
+            "aria-haspopup": "menu",
+            onclick: (e: MouseEvent) =>
+              menu(e, [
+                {
+                  label: "Back",
+                  icon: ChevronLeft,
+                  action: () => {
+                    if (!this.undo()) this.close();
+                    else this.saveState();
+                  },
+                },
+                {
+                  label: () => (this.state.expanded.val ? "Collapse" : "Expand"),
+                  icon: this.state.expanded.val ? ChevronsDownUp : ChevronsUpDown,
+                  action: () => (this.state.expanded.val = !this.state.expanded.val),
+                },
+                {
+                  label: "Close",
+                  icon: X,
+                  action: () => this.app.workspace.layout.removeViewInstance(this),
+                },
+              ]),
           },
-          renderIcon(ChevronLeft),
-        ),
-        button(
-          {
-            class: "icon-action",
-            title: "Toggle expanded view",
-            onclick: () => (this.state.expanded.val = !this.state.expanded.val),
-          },
-          () => renderIcon(this.state.expanded.val ? ChevronsDownUp : ChevronsUpDown),
-        ),
-        button(
-          {
-            class: "icon-action",
-            title: "Close Palette",
-            onclick: () => this.app.workspace.layout.removeViewInstance(this),
-          },
-          renderIcon(X),
+          renderIcon(Menu),
         ),
       ),
-      input({
-        placeholder: () => this.getSearchPlaceholder(),
-        type: "search",
-        class: "palette-search",
-        value: this.state.query,
-        oninput: e => (this.state.query.val = (e.target as HTMLInputElement).value),
-        onfocus: () => (this.isFocusedSearchInput = true),
-      }),
       div(
         { class: () => (this.state.expanded.val ? "palette-content expanded" : "palette-content") },
         () => {
