@@ -157,7 +157,9 @@ export function createPlatformBridge(): PlatformBridge {
         if (shouldHandleBack() || canGoBack) {
           window.history.back();
         } else {
-          void CapacitorApp.exitApp().catch(error => console.error("Failed to exit after hardware back.", error));
+          void CapacitorApp.exitApp().catch(error =>
+            console.error("Failed to exit after hardware back.", error),
+          );
         }
       });
     },

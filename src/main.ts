@@ -254,7 +254,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "strongs-definitions",
           name: "Strong's Definitions",
-          description: "Search Hebrew and Greek Strong's definitions.",
+          description: "Inline Strong's definitions and grammatical parsing for verses.",
           version: "1.0.0",
         },
       },

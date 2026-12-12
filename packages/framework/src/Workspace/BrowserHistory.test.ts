@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
+import { describe, expect, it, vi } from "vitest";
 import type { App } from "../App";
 import { Workspace } from "./index";
 import { View } from "./State";
 import type { PanelContainerSerialized } from "./Types";
-import { describe, expect, it, vi } from "vitest";
 
 const layout: PanelContainerSerialized = {
   type: "panel",
@@ -53,7 +53,9 @@ describe("Workspace floating-view browser history", () => {
     const workspace = new Workspace(document.body, layout, app);
     await vi.waitFor(() => expect(document.querySelector(".workspace-container")).not.toBeNull());
 
-    const popstateListener = addListener.mock.calls.find(([name]) => name === "popstate")?.[1] as EventListener;
+    const popstateListener = addListener.mock.calls.find(
+      ([name]) => name === "popstate",
+    )?.[1] as EventListener;
     const keydownListener = addListener.mock.calls.find(([name]) => name === "keydown")?.[1] as EventListener;
     workspace.layout.registerView("floating-test", () => new FloatingTestView());
 

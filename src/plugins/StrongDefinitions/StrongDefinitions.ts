@@ -1,9 +1,10 @@
-import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
+import { van, type State } from "@touchgrass/framework";
 import { BookOpenText } from "lucide";
 import Plugin from "../../core/Plugin";
 import { VerseRef } from "../../models/VerseRef";
-import { StrongDefinitionsCategoryID } from "../categoryIDs";
+import "./StrongDefinitions.css";
 
+const { button, div, p, section, span } = van.tags;
 const STRONGS_TRANSLATION = "KJV STRONGS";
 
 export type StrongDefinition = {
@@ -14,8 +15,26 @@ export type StrongDefinition = {
   definition: string;
 };
 
+export type StrongTagKind = "lexical" | "parsing";
+
+export type VerseStrongTag = {
+  number: string;
+  kind: StrongTagKind;
+};
+
+export function parseStrongTags(text: string): VerseStrongTag[] {
+  return Array.from(text.matchAll(/\{(\()?([HG]\d{1,5})\)?\}/g), match => ({
+    number: match[2],
+    kind: match[1] ? "parsing" : "lexical",
+  }));
+}
+
 export function parseStrongNumbers(text: string): string[] {
-  return Array.from(new Set([...text.matchAll(/\{\(?([HG]\d{1,5})\)?\}/g)].map(([, number]) => number)));
+  return Array.from(new Set(parseStrongTags(text).map(tag => tag.number)));
+}
+
+export function parseStrongReferences(text: string): string[] {
+  return Array.from(new Set([...text.matchAll(/\b([HG]\d{1,5})\b/g)].map(([, number]) => number)));
 }
 
 function isStrongDefinition(value: unknown): value is StrongDefinition {
@@ -32,36 +51,23 @@ function isStrongDefinition(value: unknown): value is StrongDefinition {
 }
 
 /**
- * Makes offline Strong's Hebrew and Greek definitions searchable in the palette
- * and prioritizes the codes found in the selected verse.
+ * Renders inline Strong's verse lookups with the bundled offline lexicon.
  */
 export default class StrongDefinitionsPlugin extends Plugin {
-  readonly definitions = van.state<StrongDefinition[]>([]);
-  readonly verseStrongNumbers = van.state<string[]>([]);
-  readonly lookupStatus = van.state("");
   private definitionsPromise?: Promise<StrongDefinition[]>;
+  private definitionsByNumber = new Map<string, StrongDefinition>();
 
   async onload(): Promise<void> {
-    this.registerPalette(
-      StrongDefinitionsCategoryID,
-      ({ state }) => new StrongDefinitionsCategory(state, this),
-    );
     this.addVerseAction({
       id: "strongs-definitions",
-      name: "View Strong's definitions",
-      description: "Look up the Strong's numbers in this verse.",
+      name: "Show Strong's definitions",
+      description: "Show clickable Strong's numbers for this verse.",
       icon: BookOpenText,
-      onTrigger: ({ verse }) => {
-        this.lookupStatus.val = "";
-        this.verseStrongNumbers.val = [];
-        this.app.commandPalette.open({ topCategory: StrongDefinitionsCategoryID, query: "" });
-        void this.loadStrongNumbersForVerse(verse);
-      },
+      onTrigger: ({ verse, element }) => this.renderVerseInfo(verse, element),
     });
   }
 
   async loadDefinitions(): Promise<StrongDefinition[]> {
-    if (this.definitions.val.length > 0) return this.definitions.val;
     if (!this.definitionsPromise) {
       this.definitionsPromise = this.app.files
         .loadJSON<unknown>("assets/strongs-definitions.json")
@@ -71,7 +77,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
           const definitions = payload.filter(isStrongDefinition);
           if (definitions.length === 0)
             throw new Error("The Strong's dictionary asset has no usable entries.");
-          this.definitions.val = definitions;
+          this.definitionsByNumber = new Map(definitions.map(entry => [entry.number, entry]));
           return definitions;
         })
         .catch(error => {
@@ -82,77 +88,160 @@ export default class StrongDefinitionsPlugin extends Plugin {
     return this.definitionsPromise;
   }
 
-  private async loadStrongNumbersForVerse(verse: VerseRef): Promise<void> {
-    try {
-      const bible = await this.app.translationManager.ensureLoaded(STRONGS_TRANSLATION);
-      const text = bible?.[verse.book]?.[verse.chapter]?.[verse.verse];
-      const numbers = typeof text === "string" ? parseStrongNumbers(text) : [];
-      this.verseStrongNumbers.val = numbers;
-      if (numbers.length === 0) {
-        this.lookupStatus.val = `No Strong's numbers were found in ${verse.toString()}.`;
-      }
-    } catch (error) {
-      this.lookupStatus.val = `Could not load ${STRONGS_TRANSLATION}: ${error instanceof Error ? error.message : String(error)}`;
-      this.console.warn("Could not load Strong's-numbered verse text:", error);
-    }
-  }
-}
+  private renderVerseInfo(verse: VerseRef, element: HTMLElement): void {
+    const isLoading = van.state(true);
+    const verseText = van.state("");
+    const strongNumbers = van.state<string[]>([]);
+    const errorMessage = van.state("");
+    const expandedTag = van.state<VerseStrongTag | null>(null);
 
-/**
- * Searches the bundled lexicon by Strong's code, original-language form,
- * transliteration, pronunciation, or definition text.
- */
-class StrongDefinitionsCategory extends CommandCategory<StrongDefinition> {
-  allItems = van.state<StrongDefinition[]>([]);
-  criteria: Array<(entry: StrongDefinition) => string> = [
-    entry => entry.number,
-    entry => entry.lemma,
-    entry => entry.transliteration,
-    entry => entry.pronunciation,
-    entry => entry.definition,
-  ];
-  searchPlaceholder = "Search by Strong's number, original word, or definition";
-  extras = van.state<CommandItem[]>([]);
-
-  constructor(
-    state: stateMapping<CommandPaletteState>,
-    public plugin: StrongDefinitionsPlugin,
-  ) {
-    super(state, "Strong's Definitions", "Search the offline Hebrew and Greek lexicon");
-    this.allItems = van.derive(() => {
-      const definitions = this.plugin.definitions.val;
-      const verseNumbers = this.plugin.verseStrongNumbers.val;
-      const byNumber = new Map(definitions.map(entry => [entry.number, entry]));
-      const verseEntries = verseNumbers
-        .map(number => byNumber.get(number))
-        .filter((entry): entry is StrongDefinition => !!entry);
-      const prioritized = new Set(verseEntries.map(entry => entry.number));
-      return [...verseEntries, ...definitions.filter(entry => !prioritized.has(entry.number))];
-    });
-    this.extras = van.derive(() =>
-      this.plugin.lookupStatus.val
-        ? [{ title: "Strong's lookup", description: this.plugin.lookupStatus.val }]
-        : [],
+    van.add(
+      element,
+      section(
+        { class: "strongs-lookup" },
+        div({ class: "strongs-verse-heading" }, verse.toString()),
+        () =>
+          p(
+            { class: "strongs-lookup-status", hidden: !isLoading.val || !!errorMessage.val },
+            "Loading Strong's verse text...",
+          ),
+        () => p({ class: "strongs-lookup-error", hidden: !errorMessage.val }, errorMessage.val),
+        () =>
+          section(
+            { class: "strongs-verse-container", hidden: !!errorMessage.val || !verseText.val },
+            verseText.val ? this.renderTaggedVerse(verseText.val, expandedTag) : "",
+          ),
+        () =>
+          p(
+            {
+              class: "strongs-lookup-status",
+              hidden: isLoading.val || !!errorMessage.val || !verseText.val || strongNumbers.val.length > 0,
+            },
+            "No Strong's numbers were found in this verse.",
+          ),
+        () =>
+          section(
+            {
+              class: "strongs-definition-results",
+              hidden: !expandedTag.val,
+            },
+            expandedTag.val
+              ? expandedTag.val.kind === "parsing"
+                ? this.renderParsingCodeDetails(expandedTag.val.number)
+                : this.renderDefinitionTree(expandedTag.val.number, new Set())
+              : "",
+          ),
+      ),
     );
-    void this.runAsyncLatest(() => this.plugin.loadDefinitions(), {
-      loadingMessage: "Loading Strong's definitions...",
-      errorMessage: () => "Could not load the bundled Strong's dictionary.",
-    });
+
+    void Promise.all([this.app.translationManager.ensureLoaded(STRONGS_TRANSLATION), this.loadDefinitions()])
+      .then(([bible]) => {
+        const text = bible?.[verse.book]?.[verse.chapter]?.[verse.verse];
+        if (typeof text !== "string") {
+          throw new Error(`No Strong's text is available for ${verse.toString()}.`);
+        }
+        verseText.val = text;
+        strongNumbers.val = parseStrongNumbers(text);
+      })
+      .catch(error => {
+        const detail = error instanceof Error ? error.message : String(error);
+        errorMessage.val = `Could not load Strong's definitions: ${detail}`;
+        this.console.warn("Could not load Strong's verse information:", error);
+      })
+      .finally(() => (isLoading.val = false));
   }
 
-  renderItem(entry: StrongDefinition): CommandItem {
-    const transliteration = entry.transliteration ? ` (${entry.transliteration})` : "";
-    const pronunciation = entry.pronunciation ? ` ${entry.pronunciation}.` : "";
-    return {
-      title: `${entry.number} - ${entry.lemma}${transliteration}`,
-      description: `${entry.definition}${pronunciation}`,
-      click: () => {
-        this.plugin.app.commandPalette.open({
-          topCategory: StrongDefinitionsCategoryID,
-          query: entry.number,
-        });
-        return false;
-      },
-    };
+  private renderTaggedVerse(text: string, expandedTag: State<VerseStrongTag | null>): HTMLElement {
+    const children: (string | HTMLElement)[] = [];
+    const taggedNumber = /\{(\()?([HG]\d{1,5})\)?\}/g;
+    let lastIndex = 0;
+
+    for (const match of text.matchAll(taggedNumber)) {
+      const index = match.index ?? 0;
+      children.push(text.slice(lastIndex, index));
+      const number = match[2];
+      const kind: StrongTagKind = match[1] ? "parsing" : "lexical";
+      const isSelected = () => expandedTag.val?.number === number && expandedTag.val?.kind === kind;
+      const label = kind === "parsing" ? `(${number})` : number;
+      const labelType = kind === "parsing" ? "grammatical parsing code" : "Strong's definition";
+      children.push(
+        button(
+          {
+            type: "button",
+            class: `strongs-inline-reference is-${kind}-code`,
+            "data-strongs-number": number,
+            "data-code-kind": kind,
+            "aria-label": `Show ${labelType} for ${number}`,
+            "aria-expanded": isSelected,
+            title: `Show ${labelType} for ${number}`,
+            onclick: (event: MouseEvent) => {
+              event.stopPropagation();
+              expandedTag.val = isSelected() ? null : { number, kind };
+            },
+          },
+          label,
+        ),
+      );
+      lastIndex = index + match[0].length;
+    }
+
+    children.push(text.slice(lastIndex));
+    return section({ class: "strongs-verse-text" }, ...children);
+  }
+
+  private renderParsingCodeDetails(number: string): HTMLElement {
+    return section(
+      { class: "strongs-grammar-code", "data-parsing-code": number },
+      div(
+        { class: "strongs-definition-heading" },
+        span({ class: "strongs-definition-number" }, `(${number})`),
+        span({ class: "strongs-definition-lemma" }, "Grammatical parsing code"),
+      ),
+      p(
+        { class: "strongs-definition-text" },
+        "This parenthesized code identifies the grammatical form attached to the word in the tagged verse.",
+      ),
+    );
+  }
+
+  private renderDefinitionTree(number: string, renderedNumbers: Set<string>): HTMLElement {
+    if (renderedNumbers.has(number)) {
+      return section(
+        { class: "strongs-definition-repeat" },
+        span({ class: "strongs-definition-number" }, number),
+        " (already expanded above)",
+      );
+    }
+    renderedNumbers.add(number);
+
+    const entry = this.definitionsByNumber.get(number);
+    if (!entry) {
+      return section(
+        { class: "strongs-definition-missing" },
+        span({ class: "strongs-definition-number" }, number),
+        p("Definition not found in the bundled dictionary."),
+      );
+    }
+
+    const references = parseStrongReferences(entry.definition);
+    return section(
+      { class: "strongs-definition-node", "data-strongs-number": number },
+      div(
+        { class: "strongs-definition-heading" },
+        span({ class: "strongs-definition-number" }, entry.number),
+        span({ class: "strongs-definition-lemma" }, entry.lemma),
+      ),
+      div(
+        { class: "strongs-definition-pronunciation" },
+        [entry.transliteration, entry.pronunciation].filter(Boolean).join(", "),
+      ),
+      p({ class: "strongs-definition-text" }, entry.definition),
+      references.length > 0
+        ? section(
+            { class: "strongs-definition-references" },
+            ...references.map(reference => this.renderDefinitionTree(reference, renderedNumbers)),
+          )
+        : null,
+    );
   }
 }

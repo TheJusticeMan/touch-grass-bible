@@ -1,15 +1,13 @@
 // @vitest-environment jsdom
-import {
-  van,
-  type CommandCategory,
-  type CommandPaletteState,
-  type stateMapping,
-} from "@touchgrass/framework";
 import { describe, expect, it, vi } from "vitest";
 import type TouchGrassBibleApp from "../../main";
 import { VerseRef, type bibleData } from "../../models/VerseRef";
-import { StrongDefinitionsCategoryID } from "../categoryIDs";
-import StrongDefinitionsPlugin, { parseStrongNumbers, type StrongDefinition } from "./StrongDefinitions";
+import StrongDefinitionsPlugin, {
+  parseStrongNumbers,
+  parseStrongReferences,
+  parseStrongTags,
+  type StrongDefinition,
+} from "./StrongDefinitions";
 
 const definitions: StrongDefinition[] = [
   {
@@ -17,33 +15,45 @@ const definitions: StrongDefinition[] = [
     lemma: "ראשׁית",
     transliteration: "re'shith",
     pronunciation: "ray-sheeth",
-    definition: "Beginning; first; chief.",
+    definition: "From the same as H7218; the first in place or time.",
+  },
+  {
+    number: "H7218",
+    lemma: "ראשׁ",
+    transliteration: "rosh",
+    pronunciation: "roshe",
+    definition: "The head; compare G2316.",
   },
   {
     number: "G2316",
     lemma: "θεός",
     transliteration: "theos",
     pronunciation: "theh-os",
-    definition: "God; a deity.",
+    definition: "A deity; compare H7225.",
+  },
+  {
+    number: "G25",
+    lemma: "ἀγαπάω",
+    transliteration: "agapao",
+    pronunciation: "ag-ap-ah-o",
+    definition: "To love; compare G5368.",
+  },
+  {
+    number: "G5368",
+    lemma: "φιλέω",
+    transliteration: "phileo",
+    pronunciation: "fil-eh-o",
+    definition: "To be a friend; to have affection for.",
   },
 ];
-
-function makePaletteState(): stateMapping<CommandPaletteState> {
-  return {
-    expanded: van.state(true),
-    query: van.state(""),
-    topCategory: van.state(StrongDefinitionsCategoryID),
-    maxItems: van.state(15),
-  };
-}
 
 function makeApp(strongBible: bibleData = {}) {
   const registerPalette = vi.fn();
   const addVerseAction = vi.fn();
-  const open = vi.fn();
+  const loadJSON = vi.fn().mockResolvedValue(definitions);
   const app = {
-    files: { loadJSON: vi.fn().mockResolvedValue(definitions) },
-    commandPalette: { registerPalette, unregisterPalette: vi.fn(), open },
+    files: { loadJSON },
+    commandPalette: { registerPalette, unregisterPalette: vi.fn() },
     addVerseAction,
     removeVerseAction: vi.fn(),
     translationManager: {
@@ -51,7 +61,7 @@ function makeApp(strongBible: bibleData = {}) {
     },
     console: { warn: vi.fn(), error: vi.fn() },
   } as unknown as TouchGrassBibleApp;
-  return { app, registerPalette, addVerseAction, open };
+  return { app, registerPalette, addVerseAction, loadJSON };
 }
 
 const manifest = {
@@ -71,58 +81,124 @@ describe("Strong's definitions", () => {
       "G5656",
     ]);
     expect(parseStrongNumbers("No Strong's tags here")).toEqual([]);
+    expect(parseStrongTags("In{H7225} created{H1254}{(H8804)}")).toEqual([
+      { number: "H7225", kind: "lexical" },
+      { number: "H1254", kind: "lexical" },
+      { number: "H8804", kind: "parsing" },
+    ]);
+    expect(parseStrongReferences("From H7218; compare G2316, G2316; see H430.")).toEqual([
+      "H7218",
+      "G2316",
+      "H430",
+    ]);
   });
 
-  it("registers a searchable local dictionary category and loads bundled entries lazily", async () => {
-    const { app, registerPalette } = makeApp();
+  it("registers the inline verse action without registering a palette category", async () => {
+    const { app, registerPalette, addVerseAction } = makeApp();
     const plugin = new StrongDefinitionsPlugin(app, manifest);
     await plugin.onload();
 
-    expect(registerPalette).toHaveBeenCalledOnce();
-    const registration = registerPalette.mock.calls[0][0] as {
-      id: string;
-      cfn: (args: {
-        id: string;
-        state: stateMapping<CommandPaletteState>;
-      }) => CommandCategory<StrongDefinition>;
-    };
-    expect(registration).toMatchObject({ id: StrongDefinitionsCategoryID });
-    expect(app.files.loadJSON).not.toHaveBeenCalled();
-
-    const category = registration.cfn({
-      id: StrongDefinitionsCategoryID,
-      state: makePaletteState(),
+    expect(registerPalette).not.toHaveBeenCalled();
+    expect(addVerseAction).toHaveBeenCalledOnce();
+    expect(addVerseAction.mock.calls[0][0]).toMatchObject({
+      id: "strongs-definitions",
+      name: "Show Strong's definitions",
     });
-    await vi.waitFor(() => expect(category.allItems.val).toHaveLength(2));
-
-    expect(app.files.loadJSON).toHaveBeenCalledWith("assets/strongs-definitions.json");
-    expect(category.searchPlaceholder).toContain("Strong's number");
-    plugin.verseStrongNumbers.val = ["G2316", "H7225", "G5656"];
-    await vi.waitFor(() =>
-      expect(category.allItems.val.slice(0, 2).map(entry => entry.number)).toEqual(["G2316", "H7225"]),
-    );
-    expect(category.getItems().map(entry => entry.number)).toEqual(["G2316", "H7225"]);
-    category.state.query.val = "G2316";
-    expect(category.getItems().map(entry => entry.number)).toEqual(["G2316"]);
+    expect(app.files.loadJSON).not.toHaveBeenCalled();
   });
 
-  it("opens the selected verse's Strong's entries from its contextual action", async () => {
-    const chapter = Array(17).fill(null);
-    chapter[16] = "God{G2316} loved{G25}{(G5656)}";
-    const strongBible: bibleData = { JOHN: [null, null, null, chapter] };
-    const { app, addVerseAction, open } = makeApp(strongBible);
+  it("renders tagged verse text inline and recursively expands referenced definitions", async () => {
+    const strongBible: bibleData = {
+      GENESIS: [null, [null, "In{H7225} the beginning{(H8804)}"]],
+    };
+    const { app, addVerseAction } = makeApp(strongBible);
     const plugin = new StrongDefinitionsPlugin(app, manifest);
     await plugin.onload();
 
     const action = addVerseAction.mock.calls[0][0];
+    const element = document.createElement("div");
+    document.body.append(element);
     action.onTrigger({
-      verse: new VerseRef("JOHN", 3, 16),
+      verse: new VerseRef("GENESIS", 1, 1),
       event: new MouseEvent("click"),
-      element: document.createElement("div"),
+      element,
     });
-    await vi.waitFor(() => expect(plugin.verseStrongNumbers.val).toEqual(["G2316", "G25", "G5656"]));
-
+    await vi.waitFor(() => expect(element.querySelectorAll(".strongs-inline-reference")).toHaveLength(2));
+    expect(
+      Array.from(element.querySelectorAll<HTMLButtonElement>(".strongs-inline-reference"), button => [
+        button.textContent,
+        button.dataset.codeKind,
+      ]),
+    ).toEqual([
+      ["H7225", "lexical"],
+      ["(H8804)", "parsing"],
+    ]);
+    expect(element.textContent).toContain("Genesis 1:1");
     expect(app.translationManager.ensureLoaded).toHaveBeenCalledWith("KJV STRONGS");
-    expect(open).toHaveBeenCalledWith({ topCategory: StrongDefinitionsCategoryID, query: "" });
+    expect(app.files.loadJSON).toHaveBeenCalledWith("assets/strongs-definitions.json");
+
+    element
+      .querySelector<HTMLButtonElement>('.strongs-inline-reference[data-strongs-number="H7225"]')
+      ?.click();
+
+    await vi.waitFor(() => expect(element.querySelectorAll(".strongs-definition-node")).toHaveLength(3));
+    expect(
+      Array.from(
+        element.querySelectorAll<HTMLElement>(".strongs-definition-node"),
+        node => node.dataset.strongsNumber,
+      ),
+    ).toEqual(["H7225", "H7218", "G2316"]);
+    expect(element.textContent).toContain("the first in place or time");
+    expect(element.textContent).toContain("The head; compare G2316.");
+    expect(element.textContent).toContain("A deity; compare H7225.");
+    expect(element.textContent).toContain("already expanded");
+
+    element.querySelector<HTMLButtonElement>('.strongs-inline-reference[data-code-kind="parsing"]')?.click();
+    await vi.waitFor(() =>
+      expect(element.querySelector('.strongs-grammar-code[data-parsing-code="H8804"]')).not.toBeNull(),
+    );
+    expect(element.textContent).toContain("Grammatical parsing code");
+    expect(element.querySelectorAll(".strongs-definition-node")).toHaveLength(0);
+    expect(element.querySelector('.strongs-definition-missing[data-strongs-number="H8804"]')).toBeNull();
+
+    element
+      .querySelector<HTMLButtonElement>('.strongs-inline-reference[data-strongs-number="H7225"]')
+      ?.click();
+    await vi.waitFor(() => expect(element.querySelectorAll(".strongs-definition-node")).toHaveLength(3));
+    expect(element.querySelector('.strongs-grammar-code[data-parsing-code="H8804"]')).toBeNull();
+
+    element
+      .querySelector<HTMLButtonElement>('.strongs-inline-reference[data-strongs-number="H7225"]')
+      ?.click();
+    await vi.waitFor(() =>
+      expect(element.querySelector(".strongs-definition-results")?.hasAttribute("hidden")).toBe(true),
+    );
+    element.remove();
+  });
+
+  it("shows lookup failures inline in the verse info section", async () => {
+    const strongBible: bibleData = {
+      GENESIS: [null, [null, "In{H7225} the beginning"]],
+    };
+    const { app, addVerseAction, loadJSON } = makeApp(strongBible);
+    loadJSON.mockRejectedValue(new Error("dictionary unavailable"));
+    const plugin = new StrongDefinitionsPlugin(app, manifest);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+
+    const element = document.createElement("div");
+    document.body.append(element);
+    addVerseAction.mock.calls[0][0].onTrigger({
+      verse: new VerseRef("GENESIS", 1, 1),
+      event: new MouseEvent("click"),
+      element,
+    });
+
+    await vi.waitFor(() =>
+      expect(element.querySelector(".strongs-lookup-error")?.textContent).toContain("dictionary unavailable"),
+    );
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+    element.remove();
   });
 });
