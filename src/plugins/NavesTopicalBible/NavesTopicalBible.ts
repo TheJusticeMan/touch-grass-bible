@@ -119,7 +119,7 @@ export default class NavesTopicalBiblePlugin extends Plugin {
       onTrigger: verseInfo => {
         const matches = this.topicsForVerse(verseInfo.verse);
 
-        menu(verseInfo.event, [
+        menu(verseInfo.event.currentTarget as HTMLElement, [
           ...matches.slice(0, 5).map(topic => ({
             label: formatTopicPath(topic.path),
             action: () => this.openTopic(topic.id),

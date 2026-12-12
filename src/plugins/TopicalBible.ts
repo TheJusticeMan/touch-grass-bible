@@ -48,7 +48,7 @@ export default class TopicalBiblePlugin extends Plugin {
       onTrigger: verseInfo => {
         const topicList = this.topics.getTopicsFromVerse(verseInfo.verse);
         menu(
-          verseInfo.event,
+          verseInfo.event.currentTarget as HTMLElement,
           topicList.map(topic => ({
             label: topic.toTitleCase(),
             action: () => {

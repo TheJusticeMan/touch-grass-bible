@@ -813,7 +813,7 @@ export class CommandPalette extends View<CommandPaletteState> {
             "aria-label": "Open palette menu",
             "aria-haspopup": "menu",
             onclick: (e: MouseEvent) =>
-              menu(e, [
+              menu(e.currentTarget as HTMLButtonElement, [
                 {
                   label: "Back",
                   icon: ChevronLeft,

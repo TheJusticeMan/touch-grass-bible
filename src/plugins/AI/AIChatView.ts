@@ -105,7 +105,7 @@ export class AIChatView extends View {
             {
               type: "button",
               onclick: (e: MouseEvent) =>
-                menu(e, [
+                menu(e.currentTarget as HTMLElement, [
                   {
                     label: `Append ${this.plugin.app.verseState.val.toString()} (${this.plugin.app.translationState.val})`,
                     action: () => this.appendSelectedVerse(),

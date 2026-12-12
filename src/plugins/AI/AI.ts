@@ -4,13 +4,11 @@ import {
   CommandItem,
   CommandPaletteState,
   View,
-  menu,
   mergeReactive,
   reactive,
   stateMapping,
-  van,
+  van
 } from "@touchgrass/framework";
-import { BrainCircuit } from "lucide";
 import Plugin from "../../core/Plugin";
 import { VerseRef } from "../../models/VerseRef";
 import KnowledgeBasePlugin from "../KnowledgeBase";
@@ -286,50 +284,6 @@ export default class AIPlugin extends Plugin {
       AIEmbeddingSearchCategoryID,
       ({ state }) => new AIEmbeddingSearchCategory(state, this, this.embeddingSearchDB),
     );
-
-    this.addVerseAction({
-      id: "ai-ask",
-      name: "Ask AI about this verse",
-      icon: BrainCircuit,
-      onTrigger: verseInfo => {
-        if (!this.settings.aiApiKey.val) {
-          menu(verseInfo.event, [
-            {
-              label: "AI API key not set",
-              icon: BrainCircuit,
-              action: () => this.app.settingsUI.openPage("ai"),
-            },
-          ]);
-          return;
-        }
-        const verse = verseInfo.verse;
-        const verseText = verse.vTXT;
-        const prompt = `Explain the following Bible verse in context: "${verse.toString()} - ${verseText}"`;
-        this.chat.apiKey = this.settings.aiApiKey.val;
-
-        const text = van.state("Asking AI...");
-
-        const responseEl = div({ class: "ai-response" }, text);
-        van.add(verseInfo.element, responseEl);
-        this.chat
-          .request(
-            {
-              model: this.settings.aiModel.val,
-              messages: [{ role: "user", content: prompt }],
-              max_completion_tokens: this.getMaxCompletionTokens(),
-              stream: true,
-            },
-            delta => {
-              if (delta.content) {
-                if (text.val === "Asking AI...") text.val = "";
-                text.val += delta.content;
-              }
-              return true;
-            },
-          )
-          .catch((err: unknown) => (text.val = `Error: ${err instanceof Error ? err.message : String(err)}`));
-      },
-    });
   }
 
   private registerAISettingsPage(): void {

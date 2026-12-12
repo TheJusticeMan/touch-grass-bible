@@ -26,7 +26,7 @@ export default class SharePlugin extends Plugin {
       icon: Share2,
       onTrigger: verseInfo => {
         const verse = verseInfo.verse;
-        menu(verseInfo.event, [
+        menu(verseInfo.event.currentTarget as HTMLElement, [
           ...[
             { name: "YouVersion", url: verse.YouVersionURL },
             { name: "Blue Letter Bible", url: verse.blbURL },

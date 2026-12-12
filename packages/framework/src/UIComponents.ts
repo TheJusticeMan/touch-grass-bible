@@ -98,14 +98,24 @@ type MenuItem = {
   action?: (e: MouseEvent | TouchEvent | PointerEvent | KeyboardEvent) => void;
 };
 
-export function menu(e: MouseEvent | TouchEvent | PointerEvent, menuItems: MenuItem[] = []) {
-  const items = van.state(menuItems);
-  const hasTouches = "touches" in e || "changedTouches" in e;
+type MenuAnchor = MouseEvent | TouchEvent | PointerEvent | Element;
+
+function getMenuAnchorPoint(anchor: MenuAnchor): { x: number; y: number; width: number; height: number } {
+  if ("nodeType" in anchor) {
+    const rect = anchor.getBoundingClientRect();
+    return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+  }
+
+  const hasTouches = "touches" in anchor || "changedTouches" in anchor;
   const point = hasTouches
-    ? ((e as TouchEvent).touches[0] ?? (e as TouchEvent).changedTouches[0])
-    : (e as MouseEvent | PointerEvent);
-  const anchorX = point?.clientX ?? 0;
-  const anchorY = point?.clientY ?? 0;
+    ? ((anchor as TouchEvent).touches[0] ?? (anchor as TouchEvent).changedTouches[0])
+    : (anchor as MouseEvent | PointerEvent);
+  return { x: point?.clientX ?? 0, y: point?.clientY ?? 0, width: 0, height: 0 };
+}
+
+export function menu(anchor: MenuAnchor, menuItems: MenuItem[] = []) {
+  const items = van.state(menuItems);
+  const { x: anchorX, y: anchorY, width: anchorWidth, height: anchorHeight } = getMenuAnchorPoint(anchor);
 
   const selectedindex = van.state(-1);
 
@@ -163,10 +173,10 @@ export function menu(e: MouseEvent | TouchEvent | PointerEvent, menuItems: MenuI
       const menuWidth = targetEl.offsetWidth;
       const menuHeight = targetEl.offsetHeight;
 
-      const downY = anchorY;
+      const downY = anchorY + anchorHeight;
       const upY = anchorY - menuHeight;
       const rightX = anchorX;
-      const leftX = anchorX - menuWidth;
+      const leftX = anchorX + anchorWidth - menuWidth;
 
       const maxX = window.innerWidth - menuWidth - padding;
       const maxY = window.innerHeight - menuHeight - padding;
@@ -208,6 +218,4 @@ export function menu(e: MouseEvent | TouchEvent | PointerEvent, menuItems: MenuI
   return items;
 }
 
-export function renderIcon(i: IconNode) {
-  return createElement(i, { "stroke-width": 1 });
-}
+export const renderIcon = (i: IconNode) => createElement(i, { "stroke-width": 1 });

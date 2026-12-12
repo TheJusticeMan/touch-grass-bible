@@ -40,6 +40,74 @@ describe("menu", () => {
     expect(document.querySelector(".context-menu-layer")).toBeNull();
     expect(disconnect).toHaveBeenCalled();
   });
+
+  it("supports anchoring to an element", async () => {
+    let observerCallback: ResizeObserverCallback | undefined;
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallback = callback;
+      }
+      observe(target: Element): void {
+        Object.defineProperty(target, "offsetWidth", { configurable: true, value: 80 });
+        Object.defineProperty(target, "offsetHeight", { configurable: true, value: 64 });
+        observerCallback?.([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      disconnect(): void {}
+      unobserve(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", TestResizeObserver);
+
+    const anchor = document.createElement("button");
+    anchor.getBoundingClientRect = () =>
+      ({
+        left: 140,
+        top: 180,
+        width: 36,
+        height: 40,
+        bottom: 220,
+      }) as DOMRect;
+
+    menu(anchor, [{ label: "Action" }]);
+
+    const menuElement = document.querySelector<HTMLElement>(".context-menu");
+    expect(menuElement).not.toBeNull();
+    await vi.waitFor(() => expect(menuElement?.style.getPropertyValue("--menu-x")).toBe("140px"));
+    await vi.waitFor(() => expect(menuElement?.style.getPropertyValue("--menu-y")).toBe("220px"));
+  });
+
+  it("keeps the menu attached to the anchor when flipping left", async () => {
+    let observerCallback: ResizeObserverCallback | undefined;
+    class TestResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        observerCallback = callback;
+      }
+      observe(target: Element): void {
+        Object.defineProperty(target, "offsetWidth", { configurable: true, value: 80 });
+        Object.defineProperty(target, "offsetHeight", { configurable: true, value: 64 });
+        observerCallback?.([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      disconnect(): void {}
+      unobserve(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", TestResizeObserver);
+
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 220 });
+
+    const anchor = document.createElement("button");
+    anchor.getBoundingClientRect = () =>
+      ({
+        left: 180,
+        top: 100,
+        width: 36,
+        height: 40,
+      }) as DOMRect;
+
+    menu(anchor, [{ label: "Action" }]);
+
+    const menuElement = document.querySelector<HTMLElement>(".context-menu");
+    expect(menuElement).not.toBeNull();
+    await vi.waitFor(() => expect(menuElement?.style.getPropertyValue("--menu-x")).toBe("132px"));
+  });
 });
 
 describe("dropdown", () => {
