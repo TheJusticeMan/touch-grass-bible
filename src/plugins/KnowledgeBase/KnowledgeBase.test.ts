@@ -1,6 +1,6 @@
 import type { PluginMetadata } from "@touchgrass/framework";
 import type TouchGrassBibleApp from "src/main";
-import { VerseRef } from "src/models/VerseRef";
+import { VerseRef, VerseRefRange } from "src/models/VerseRef";
 import van from "vanjs-core";
 import { describe, expect, test, vi } from "vitest";
 import KnowledgeBasePlugin from "./KnowledgeBase";
@@ -164,20 +164,22 @@ describe("KnowledgeBasePlugin - createTopic", () => {
 // ---------------------------------------------------------------------------
 
 describe("KnowledgeBasePlugin - deserializeTopic", () => {
-  test("converts OSIS strings to VerseRef instances", () => {
+  test("parses single OSIS verses and passage ranges", () => {
     const plugin = makePlugin();
     const topic = plugin.deserializeTopic({
       id: 1,
       title: "Test",
       content: "Content",
-      verses: ["Gen.1.1", "John.3.16"],
+      verses: ["Gen.1.1", "John.3.16", "John.3.16-John.3.18"],
       children: [],
     });
-    expect(topic.verses.val).toHaveLength(2);
+    expect(topic.verses.val).toHaveLength(3);
     expect(topic.verses.val[0].book).toBe("GENESIS");
     expect(topic.verses.val[1].book).toBe("JOHN");
     expect(topic.verses.val[1].chapter).toBe(3);
     expect(topic.verses.val[1].verse).toBe(16);
+    expect(topic.verses.val[2]).toBeInstanceOf(VerseRefRange);
+    expect(topic.verses.val[2].toString()).toBe("John 3:16–18");
   });
 
   test("preserves id, title, content, and children", () => {

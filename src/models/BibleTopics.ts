@@ -1,4 +1,4 @@
-import { VerseRef } from "./VerseRef";
+import { parseVerseReference, VerseRef, VerseRefRange } from "./VerseRef";
 
 type OSISString = string; // e.g., "JOHN.3.16"
 
@@ -29,6 +29,7 @@ export type BibleTopicsType = { [topic: string]: BibleTopicReference[] };
  */
 export class BibleTopics {
   private topics: Map<string, Map<OSISString, number>>;
+  private readonly parsedReferences = new Map<OSISString, VerseRef | VerseRefRange>();
   constructor(data: BibleTopicsType) {
     this.topics = new Map<string, Map<OSISString, number>>();
     for (const [topic, refs] of Object.entries(data)) {
@@ -57,10 +58,18 @@ export class BibleTopics {
     }
   }
 
-  get(topic: string): VerseRef[] {
+  get(topic: string): (VerseRef | VerseRefRange)[] {
     const refs = this.topics.get(topic);
     if (!refs) return [];
-    return Array.from(refs.keys()).map(osis => VerseRef.fromOSIS(osis));
+    return Array.from(refs.keys()).map(osis => this.getParsedReference(osis));
+  }
+
+  private getParsedReference(osis: OSISString): VerseRef | VerseRefRange {
+    const cached = this.parsedReferences.get(osis);
+    if (cached) return cached;
+    const parsed = parseVerseReference(osis);
+    this.parsedReferences.set(osis, parsed);
+    return parsed;
   }
 
   has(topic: string): boolean {
@@ -107,9 +116,13 @@ export class BibleTopics {
   }
 
   getTopicsFromVerse(verse: VerseRef): string[] {
-    const osis = verse.toOSIS();
     return Array.from(this.topics.entries())
-      .filter(([, refs]) => refs.has(osis))
+      .filter(([, refs]) =>
+        Array.from(refs.keys()).some(osis => {
+          const reference = this.getParsedReference(osis);
+          return reference instanceof VerseRefRange ? reference.contains(verse) : reference.isSame(verse);
+        }),
+      )
       .map(([topic]) => topic);
   }
 

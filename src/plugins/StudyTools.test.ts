@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { PluginMetadata } from "../core/Plugin";
 import { ToolsAPI, type ToolEntry } from "../core/ToolsAPI";
 import type TouchGrassBibleApp from "../main";
+import { BibleRuntime } from "../models/BibleRuntime";
+import { VerseRef } from "../models/VerseRef";
 import NavesTopicalBiblePlugin from "./NavesTopicalBible/NavesTopicalBible";
 import BibleSearchPlugin from "./Search";
 import type { StudyPassageResult } from "./SearchTools";
@@ -51,12 +53,16 @@ const crossReferences = {
   "John.3.16": [
     ["Rom.5.8", 10],
     ["1John.4.9", 5],
+    ["John.3.16-John.3.17", 4],
   ],
 };
 
 function makeApp(): TouchGrassBibleApp {
   const toolsAPI = new ToolsAPI();
-  const translations = { KJV: bible, WEB: webBible };
+  const translations = {
+    KJV: BibleRuntime.fromLegacyJson("KJV", bible),
+    WEB: BibleRuntime.fromLegacyJson("WEB", webBible),
+  };
   return {
     toolsAPI,
     files: {
@@ -69,9 +75,13 @@ function makeApp(): TouchGrassBibleApp {
       availableTranslations: ["KJV", "WEB"],
       ensureLoaded: vi.fn(async (code: string) => translations[code as keyof typeof translations]),
       getTranslationMetadata: vi.fn((code: string) => ({
-        shortname: code,
+        id: code,
+        shortName: code,
         name: `${code} Bible`,
-        lang: "en",
+        language: "en",
+        source: { provider: "test", module: null, edition: null },
+        rights: { statement: null },
+        asset: { path: `${code}.json`, sha256: "0".repeat(64), bytes: 1 },
       })),
     },
     commandPalette: {
@@ -181,6 +191,18 @@ describe("study tools registered by their feature plugins", () => {
     }
   });
 
+  it("retains range endpoints for TSK display and maps legacy lookups to the start verse", () => {
+    const app = makeApp();
+    const plugin = new TSK(app, manifest);
+    plugin.crossRefs = {
+      "John.3.16": [["John.3.16-John.3.17", 10]],
+    };
+    const source = new VerseRef("JOHN", 3, 16);
+
+    expect(plugin.crossReferenceRangesForVerse(source)[0].toString()).toBe("John 3:16–17");
+    expect(plugin.crossRefsForVerse(source)).toEqual([new VerseRef("JOHN", 3, 16)]);
+  });
+
   it("returns ranked and source-labeled cross references from TSK+", async () => {
     const app = makeApp();
     const plugin = new TSK(app, manifest);
@@ -188,13 +210,28 @@ describe("study tools registered by their feature plugins", () => {
     try {
       const result = await runTool<{
         source: string;
-        references: { osis: string; votes: number; text: string | null }[];
+        references: {
+          osis: string;
+          startOsis: string;
+          endOsis: string;
+          isRange: boolean;
+          votes: number;
+          text: string | null;
+        }[];
       }>(app, "bible_get_cross_references", { osis: "John.3.16" });
       expect(result.source).toBe("Treasury of Scripture Knowledge (TSK+)");
       expect(result.references[0]).toMatchObject({
         osis: "Rom.5.8",
         votes: 10,
         text: "God commendeth his love",
+      });
+      expect(result.references.find(reference => reference.isRange)).toMatchObject({
+        reference: "John 3:16–17",
+        osis: "John.3.16-John.3.17",
+        startOsis: "John.3.16",
+        endOsis: "John.3.17",
+        votes: 4,
+        text: "KJV text KJV follow-up",
       });
     } finally {
       await plugin.unload();

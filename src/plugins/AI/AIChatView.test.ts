@@ -46,6 +46,7 @@ function makeChatPlugin(
     app: {
       commandPalette: { open: vi.fn() },
       translationState: { val: "KJV" },
+      translationManager: { getVerseText: vi.fn(() => "For God so loved the world.") },
       console: { error: vi.fn() },
       verseState: {
         val: {

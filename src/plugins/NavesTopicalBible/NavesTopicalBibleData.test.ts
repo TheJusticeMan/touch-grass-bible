@@ -1,5 +1,6 @@
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { VerseRef, type bibleData } from "../../models/VerseRef";
+import { describe, expect, test } from "vitest";
+import { BibleRuntime } from "../../models/BibleRuntime";
+import { VerseRef } from "../../models/VerseRef";
 import {
   buildNaveIndex,
   findTopicsForVerse,
@@ -10,20 +11,18 @@ import {
   type NaveTopic,
 } from "./NavesTopicalBibleData";
 
-const originalTranslations = VerseRef.bibleTranslations;
-const originalDefaultTranslation = VerseRef.defaultTranslation;
-
-const testBible: bibleData = {
-  GENESIS: [[], ["", "In the beginning", "And the earth"]],
-  EXODUS: [[], ["", "Now these are the names"], ["", "And God spake"]],
-  LEVITICUS: [[], ["", "And the LORD called unto Moses"]],
+const testRuntime = BibleRuntime.fromLegacyJson("KJV", {
+  GENESIS: [null, [null, "In the beginning", "And the earth"]],
+  EXODUS: [null, [null, "Now these are the names"], [null, "And God spake"]],
+  LEVITICUS: [null, [null, "And the LORD called unto Moses"]],
   JOHN: [
-    [],
-    ["", "In the beginning was the Word"],
-    ["", "There was a man"],
-    ["", "For God so loved", "For God sent not", "He that believeth"],
+    null,
+    [null, "In the beginning was the Word"],
+    [null, "There was a man"],
+    [null, "For God so loved", "For God sent not", "He that believeth"],
   ],
-};
+  "1 CORINTHIANS": [null, ...Array.from({ length: 13 }, () => [null, "Love is patient"])],
+});
 
 const sampleTopics: NaveTopic[] = [
   {
@@ -47,18 +46,6 @@ const sampleTopics: NaveTopic[] = [
   },
 ];
 
-beforeEach(() => {
-  VerseRef.bibleTranslations = {
-    KJV: testBible,
-  };
-  VerseRef.defaultTranslation = "KJV";
-});
-
-afterEach(() => {
-  VerseRef.bibleTranslations = originalTranslations;
-  VerseRef.defaultTranslation = originalDefaultTranslation;
-});
-
 describe("NavesTopicalBibleData", () => {
   test("buildNaveIndex flattens topics and preserves navigation links", () => {
     const index = buildNaveIndex(sampleTopics);
@@ -70,15 +57,15 @@ describe("NavesTopicalBibleData", () => {
     expect(getRelatedTopics(index, loveTopic!).map(topic => topic.title)).toEqual(["CHARITY"]);
   });
 
-  test("referenceContainsVerse matches exact ranges, chapters, and rejects misses", () => {
-    expect(referenceContainsVerse("John.3.1-John.3.3", new VerseRef("JOHN", 3, 2))).toBe(true);
-    expect(referenceContainsVerse("John.3", new VerseRef("JOHN", 3, 2))).toBe(true);
-    expect(referenceContainsVerse("Exod", new VerseRef("EXODUS", 2, 1))).toBe(true);
-    expect(referenceContainsVerse("John.3.1-John.3.3", new VerseRef("JOHN", 3, 4))).toBe(false);
+  test("referenceContainsVerse matches ranges using the supplied Bible structure", () => {
+    expect(referenceContainsVerse("John.3.1-John.3.3", new VerseRef("JOHN", 3, 2), testRuntime)).toBe(true);
+    expect(referenceContainsVerse("John.3", new VerseRef("JOHN", 3, 2), testRuntime)).toBe(true);
+    expect(referenceContainsVerse("Exod", new VerseRef("EXODUS", 2, 1), testRuntime)).toBe(true);
+    expect(referenceContainsVerse("John.3.1-John.3.3", new VerseRef("JOHN", 3, 4), testRuntime)).toBe(false);
   });
 
   test("getReferenceStartVerse returns the first verse in the Nave reference", () => {
-    const verse = getReferenceStartVerse("John.3.1-John.3.3");
+    const verse = getReferenceStartVerse("John.3.1-John.3.3", testRuntime);
 
     expect(verse?.book).toBe("JOHN");
     expect(verse?.chapter).toBe(3);
@@ -87,7 +74,7 @@ describe("NavesTopicalBibleData", () => {
 
   test("findTopicsForVerse returns both parent and nested matching topics", () => {
     const index = buildNaveIndex(sampleTopics);
-    const matches = findTopicsForVerse(index, new VerseRef("JOHN", 3, 2));
+    const matches = findTopicsForVerse(index, new VerseRef("JOHN", 3, 2), testRuntime);
 
     expect(matches.map(topic => topic.fullTitle)).toEqual(["LOVE", "LOVE > God's love"]);
   });

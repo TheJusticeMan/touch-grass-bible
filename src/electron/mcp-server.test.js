@@ -1,9 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { cp, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { cp, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { createTranslationCatalog } from "../../scripts/data/translation-catalog.mjs";
 import { buildElectronMcpToolsModule } from "../../scripts/electron/shared.mjs";
 import { createMcpServerController } from "./mcp-server.js";
 
@@ -24,6 +26,26 @@ async function startTestServer() {
   await cp(path.join(process.cwd(), "data", "translations"), path.join(assetsDirectory, "translations"), {
     recursive: true,
   });
+  const translationSource = path.join(process.cwd(), "data", "translations");
+  const metadata = JSON.parse(await readFile(path.join(translationSource, "metadata.json"), "utf8"));
+  const translationFiles = (await readdir(translationSource)).filter(
+    file => file.endsWith(".json") && file !== "metadata.json",
+  );
+  const records = await Promise.all(
+    translationFiles.map(async file => {
+      const content = await readFile(path.join(translationSource, file));
+      return {
+        file,
+        bytes: content.byteLength,
+        sha256: createHash("sha256").update(content).digest("hex"),
+      };
+    }),
+  );
+  const catalog = createTranslationCatalog(metadata, records);
+  await writeFile(
+    path.join(assetsDirectory, "translations", "catalog.json"),
+    JSON.stringify(catalog, null, 2),
+  );
   await cp(
     path.join(process.cwd(), "data", "parsed-nave.json"),
     path.join(assetsDirectory, "parsed-nave.json"),
@@ -34,6 +56,7 @@ async function startTestServer() {
       "John.3.16": [
         ["Rom.5.8", 10],
         ["1John.4.9", 5],
+        ["John.3.16-John.3.17", 4],
       ],
     }),
   );
@@ -117,6 +140,13 @@ describe("Electron MCP server", () => {
       const crossReferences = JSON.parse(crossReferencesResult.content[0].text);
       expect(crossReferences.source).toContain("Treasury of Scripture Knowledge");
       expect(crossReferences.references.length).toBeGreaterThan(0);
+      expect(crossReferences.references.find(reference => reference.isRange)).toMatchObject({
+        reference: "John 3:16–17",
+        osis: "John.3.16-John.3.17",
+        startOsis: "John.3.16",
+        endOsis: "John.3.17",
+        text: expect.stringContaining("For God so loved the world"),
+      });
 
       const topicSearchResult = await client.callTool({
         name: "bible_search_topics",

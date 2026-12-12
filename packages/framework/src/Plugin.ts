@@ -235,6 +235,7 @@ export class ePlugin<AppType extends App = App> extends Component {
    *
    * @param id - Target command palette category id.
    * @param cfn - Synchronous factory for the category instance.
+   * @param hidden - Whether to exclude the category from the normal Navigator.
    *
    * Categories can populate data asynchronously with `CommandCategory.loadItemsLatest()` or
    * `runAsyncLatest()`. Async status is rendered outside the selectable command list; give
@@ -284,7 +285,7 @@ export class ePlugin<AppType extends App = App> extends Component {
     /* this.app.commandPaletteV2.commands.addCommand(command);
     this.registerUnload(() => this.app.commandPaletteV2.commands.removeCommand(command.id)); */
 
-    console.error(
+    this.console.error(
       "registerCommand is deprecated. Use registerPalette to add commands to the CommandPaletteV2 instead.",
     );
     return this;

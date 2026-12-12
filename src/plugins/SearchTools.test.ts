@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { bibleData } from "../models/VerseRef";
+import { BibleRuntime } from "../models/BibleRuntime";
 import { getPassageFromBible } from "./SearchTools";
 import { resolveAvailableTranslation } from "./toolUtils";
 
-const sampleBible = {
+const sampleBible = BibleRuntime.fromLegacyJson("TEST", {
   JOHN: [null, [null, "one", "two", "three", "four", "five"]],
-} as unknown as bibleData;
+});
 
 describe("Bible search tool helpers", () => {
   it("returns the exact requested passage and keeps surrounding context separate", () => {

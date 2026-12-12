@@ -489,7 +489,7 @@ export class AIChatView extends View {
 
   private appendSelectedVerse(): void {
     const verse = this.plugin.app.verseState.val;
-    const quotedVerse = `${verse.toString()} (${this.plugin.app.translationState.val}): "${verse.vTXT}"`;
+    const quotedVerse = `${verse.toString()} (${this.plugin.app.translationState.val}): "${this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? ""}"`;
     this.draft.val = this.draft.val ? `${this.draft.val}\n\n${quotedVerse}` : quotedVerse;
     this.focusInput();
   }

@@ -1,6 +1,6 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import { Waypoints } from "lucide";
-import { VerseRef } from "src/models/VerseRef";
+import { VerseRef, VerseRefRange } from "src/models/VerseRef";
 import Plugin from "../core/Plugin";
 import { createBibleGetCrossReferencesTool, rankCrossReferences } from "./TSKTools";
 import { TSKCrossRefCategoryID } from "./categoryIDs";
@@ -12,8 +12,8 @@ type OSIS = string; // OSIS reference format, e.g., "Gen.1.1"
  * Loads Treasury of Scripture Knowledge data and exposes ranked cross-references.
  *
  * The plugin registers a palette category, a contextual verse action, and the
- * `bible_get_cross_references` tool. It converts OSIS references to `VerseRef`
- * values and can attach target verse text from a loaded translation.
+ * `bible_get_cross_references` tool. It parses OSIS targets as verse or passage
+ * ranges, renders the full span, and navigates to the range's first verse.
  *
  * @remarks
  * If the cross-reference asset is unavailable, the plugin logs the failure and
@@ -46,7 +46,7 @@ export default class TSK extends Plugin {
       description:
         "View cross references for this verse from the Treasury of Scripture Knowledge and related resources",
       icon: Waypoints,
-      isAvailable: verseInfo => this.crossRefsForVerse(verseInfo.verse).length > 0,
+      isAvailable: verseInfo => this.crossReferenceRangesForVerse(verseInfo.verse).length > 0,
       onTrigger: verseInfo => {
         this.app.verseState.val = verseInfo.verse;
         this.app.commandPalette.open({ topCategory: TSKCrossRefCategoryID });
@@ -54,17 +54,30 @@ export default class TSK extends Plugin {
     });
   }
 
-  crossRefsForVerseWithScores(verse: VerseRef, limit = 50): { verse: VerseRef; votes: number }[] {
+  crossReferenceRangesForVerseWithScores(
+    verse: VerseRef,
+    limit = 50,
+  ): { verse: VerseRefRange; votes: number }[] {
     return rankCrossReferences(this.crossRefs, verse.toOSIS(), limit).map(({ reference, votes }) => ({
-      verse: VerseRef.fromOSIS(reference),
+      verse: VerseRefRange.fromOSIS(reference),
       votes,
     }));
   }
 
+  crossReferenceRangesForVerse(verse: VerseRef): VerseRefRange[] {
+    return this.crossReferenceRangesForVerseWithScores(verse).map(entry => entry.verse);
+  }
+
+  crossRefsForVerseWithScores(verse: VerseRef, limit = 50): { verse: VerseRef; votes: number }[] {
+    return this.crossReferenceRangesForVerseWithScores(verse, limit).map(({ verse: range, votes }) => ({
+      verse: range.start,
+      votes,
+    }));
+  }
+
+  /** Legacy single-verse view; range suggestions resolve to their first verse. */
   crossRefsForVerse(verse: VerseRef): VerseRef[] {
-    return [...(this.crossRefs[verse.toOSIS()] ?? [])]
-      .sort((left, right) => right[1] - left[1])
-      .map(([reference]) => VerseRef.fromOSIS(reference));
+    return this.crossReferenceRangesForVerse(verse).map(range => range.start);
   }
 }
 
@@ -78,9 +91,13 @@ export default class TSK extends Plugin {
  * @see TSK
  * @see VerseRef
  */
-class CrossRefCategory extends CommandCategory<VerseRef> {
-  allItems = van.state<VerseRef[]>([]);
-  criteria: Array<(item: VerseRef) => string> = [verse => verse.toString(), verse => verse.vTXT];
+class CrossRefCategory extends CommandCategory<VerseRefRange> {
+  allItems = van.state<VerseRefRange[]>([]);
+  criteria: Array<(item: VerseRefRange) => string> = [
+    range => range.toString(),
+    range =>
+      this.plugin.app.translationManager.getRangeText(range, this.plugin.app.translationState.val) ?? "",
+  ];
 
   constructor(
     state: stateMapping<CommandPaletteState>,
@@ -92,7 +109,7 @@ class CrossRefCategory extends CommandCategory<VerseRef> {
 
       if (verse) {
         this.title.val = `Cross references for ${verse.toString()}`;
-        return this.plugin.crossRefsForVerse(verse);
+        return this.plugin.crossReferenceRangesForVerse(verse);
       }
 
       this.title.val = "Cross references (TSK+)";
@@ -100,16 +117,17 @@ class CrossRefCategory extends CommandCategory<VerseRef> {
     });
   }
 
-  renderItem(verse: VerseRef): CommandItem {
+  renderItem(range: VerseRefRange): CommandItem {
     return {
-      title: verse.toString(),
-      description: verse.vTXT,
+      title: range.toString(),
+      description:
+        this.plugin.app.translationManager.getRangeText(range, this.plugin.app.translationState.val) ?? "",
       context: () => {
-        this.plugin.app.verseState.val = verse;
+        this.plugin.app.verseState.val = range.start;
         return { topCategory: TSKCrossRefCategoryID };
       },
       click: () => {
-        this.plugin.app.verseState.val = verse;
+        this.plugin.app.verseState.val = range.start;
         this.updateViewState({ topCategory: TSKCrossRefCategoryID });
         return true;
       },

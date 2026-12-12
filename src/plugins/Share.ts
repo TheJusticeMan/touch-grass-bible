@@ -1,6 +1,5 @@
 import { menu } from "@touchgrass/framework";
 import { Share2 } from "lucide";
-import { VerseRef } from "src/models/VerseRef";
 import Plugin from "../core/Plugin";
 
 /**
@@ -26,11 +25,12 @@ export default class SharePlugin extends Plugin {
       icon: Share2,
       onTrigger: verseInfo => {
         const verse = verseInfo.verse;
+        const translation = this.app.translationState.val;
         menu(verseInfo.event.currentTarget as HTMLElement, [
           ...[
             { name: "YouVersion", url: verse.YouVersionURL },
             { name: "Blue Letter Bible", url: verse.blbURL },
-            { name: "Bible Gateway", url: verse.gatewayURL },
+            { name: "Bible Gateway", url: verse.getGatewayURL(translation) },
           ].map(link => ({
             label: `Open in ${link.name}`,
             action: () => window.open(link.url, "_blank"),
@@ -39,7 +39,7 @@ export default class SharePlugin extends Plugin {
             label: "Copy verse text to clipboard",
             action: () => {
               navigator.clipboard.writeText(
-                `${verse.text(VerseRef.defaultTranslation)} (${verse.toString()} ${VerseRef.defaultTranslation})`,
+                `${this.app.translationManager.getVerseText(verse, translation) ?? ""} (${verse.toString()} ${translation})`,
               );
             },
           },

@@ -61,6 +61,16 @@ describe("BibleTopics", () => {
     expect(result).toContain("Salvation");
   });
 
+  test("roundtrips passage references and associates every verse in the passage", () => {
+    const data = { Baptism: [["John.3.16-John.3.18", 0] as [string, number]] };
+    const topics = new BibleTopics(data);
+    const [range] = topics.get("Baptism");
+    expect(range.toString()).toBe("John 3:16–18");
+    expect(range.toOSIS()).toBe("John.3.16-John.3.18");
+    expect(topics.getTopicsFromVerse(new VerseRef("JOHN", 3, 17))).toContain("Baptism");
+    expect(topics.toJSON()).toEqual(data);
+  });
+
   test("getTopicsFromVerse returns empty for verse with no topics", () => {
     const topics = new BibleTopics({});
     const result = topics.getTopicsFromVerse(new VerseRef("JOHN", 3, 16));

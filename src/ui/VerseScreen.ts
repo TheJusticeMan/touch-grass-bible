@@ -1,6 +1,7 @@
 import { IconActionItem } from "@touch-grass-bible";
 import { highlight, HighlightRule, renderIcon, State, van, View } from "@touchgrass/framework";
 import { GoToVerseCategoryID, TSKCrossRefCategoryID } from "src/plugins/categoryIDs";
+import type { TranslationManager } from "../core/TranslationManager";
 import TouchGrassBibleApp from "../main";
 import { VerseRef, type translation } from "../models/VerseRef";
 import { clampBaseFontSize, createPinchZoomHandler } from "./pinchZoom";
@@ -86,7 +87,11 @@ export class VerseScreen extends View<VerseScreenState> {
 
     this.cacheStart = this.state.verse.val;
     this.cacheEnd = this.state.verse.val;
-    this.scrollBubbleLifecycle = new ScrollBubbleLifecycle(this.state.verse);
+    this.scrollBubbleLifecycle = new ScrollBubbleLifecycle(
+      this.state.verse,
+      this.app.translationManager,
+      () => this.state.translation.val,
+    );
 
     const listen = () => {
       const currentTranslation = this.state.translation.val;
@@ -106,7 +111,8 @@ export class VerseScreen extends View<VerseScreenState> {
           break;
         }
         if (this.cacheEnd?.isSameChapter(current)) break;
-        current = current.nextChapterIn(this.state.translation.val);
+        const nextReference = this.app.translationManager.getNextChapter(current, this.state.translation.val);
+        current = new VerseRef(nextReference.book, nextReference.chapter, nextReference.verse);
       }
 
       if (!foundInCache || this.state.translation.val !== this.state.translation.oldVal) {
@@ -204,7 +210,7 @@ export class VerseScreen extends View<VerseScreenState> {
   }
 
   chapter(ref: VerseRef) {
-    const sameChapter = van.derive(() => this.state.verse.val.isSameChap(ref));
+    const sameChapter = van.derive(() => this.state.verse.val.isSameChapter(ref));
 
     return div(
       { class: () => "chapter" },
@@ -230,11 +236,10 @@ export class VerseScreen extends View<VerseScreenState> {
         `${ref.book} ${ref.chapter}`,
       ),
 
-      ref
-        .chapterData(this.state.translation.val)
-        .slice(1)
-        .map((text, v) => {
-          const verse = new VerseRef(ref.book, ref.chapter, v + 1);
+      (this.app.translationManager.getChapter(ref.book, ref.chapter, this.state.translation.val) ?? []).map(
+        entry => {
+          const text = entry.status === "present" ? (entry.text ?? "") : "";
+          const verse = new VerseRef(entry.reference.book, entry.reference.chapter, entry.reference.verse);
           return div(
             {
               class: () =>
@@ -250,7 +255,7 @@ export class VerseScreen extends View<VerseScreenState> {
                   this.app.commandPalette.open({ topCategory: TSKCrossRefCategoryID });
                 },
               },
-              highlight(`${v + 1} ${text}`, VerseHighlightPatterns),
+              highlight(`${verse.verse} ${text}`, VerseHighlightPatterns),
             ),
             () =>
               this.state.verse.val.isSame(verse)
@@ -294,7 +299,8 @@ export class VerseScreen extends View<VerseScreenState> {
                   )
                 : div(),
           );
-        }),
+        },
+      ),
     );
   }
 
@@ -305,10 +311,11 @@ export class VerseScreen extends View<VerseScreenState> {
     const newChapters: HTMLElement[] = [];
     let nextRef: VerseRef | null = current;
     for (let i = 0; i < this.numberOfChaptersToLoadAtATime; i++) {
-      nextRef =
+      const nextChapter: { book: string; chapter: number; verse: number } =
         direction === "up"
-          ? nextRef.prevChapterIn(this.state.translation.val)
-          : nextRef.nextChapterIn(this.state.translation.val);
+          ? this.app.translationManager.getPreviousChapter(nextRef, this.state.translation.val)
+          : this.app.translationManager.getNextChapter(nextRef, this.state.translation.val);
+      nextRef = new VerseRef(nextChapter.book, nextChapter.chapter, nextChapter.verse);
       newChapters.push(this.chapter(nextRef));
     }
 
@@ -329,10 +336,18 @@ export class VerseScreen extends View<VerseScreenState> {
       for (let i = 0; i < excess; i++) {
         if (direction === "up") {
           this.el.removeChild(chapters[chapters.length - 1 - i]);
-          this.cacheEnd = this.cacheEnd?.prevChapterIn(this.state.translation.val) || null;
+          const previous = this.app.translationManager.getPreviousChapter(
+            this.cacheEnd!,
+            this.state.translation.val,
+          );
+          this.cacheEnd = new VerseRef(previous.book, previous.chapter, previous.verse);
         } else {
           this.el.removeChild(chapters[i]);
-          this.cacheStart = this.cacheStart?.nextChapterIn(this.state.translation.val) || null;
+          const next = this.app.translationManager.getNextChapter(
+            this.cacheStart!,
+            this.state.translation.val,
+          );
+          this.cacheStart = new VerseRef(next.book, next.chapter, next.verse);
         }
       }
     }
@@ -376,7 +391,7 @@ export class VerseScreen extends View<VerseScreenState> {
  * `VerseScreen` does so from its unmount hook.
  *
  * @see VerseScreen
- * @see VerseRef.distance
+ * @see TranslationManager
  */
 class ScrollBubbleLifecycle {
   private bubble: HTMLElement | null = null;
@@ -385,6 +400,8 @@ class ScrollBubbleLifecycle {
 
   constructor(
     private verse: State<VerseRef>,
+    private translations: TranslationManager,
+    private getTranslation: () => translation,
     private hideDelayMs = 3000,
     private mountTarget: HTMLElement = document.body,
   ) {}
@@ -427,7 +444,8 @@ class ScrollBubbleLifecycle {
     return div(
       {
         class: "scroll-bubble",
-        style: () => `top: ${10 + dragVerse.val.getDistance() * 80}vh`,
+        style: () =>
+          `top: ${10 + this.translations.getDistance(dragVerse.val, this.getTranslation()) * 80}vh`,
         onpointerdown: (e: PointerEvent) => {
           e.stopPropagation();
           e.preventDefault();
@@ -459,9 +477,8 @@ class ScrollBubbleLifecycle {
           const distance =
             0.5 + sectionPositions.reduce((acc, newVal, idx) => acc + (newVal || 0) / Math.pow(4, idx), 0);
 
-          const ref = VerseRef.distance(distance);
-          ref.verse = 1;
-          dragVerse.val = ref;
+          const position = this.translations.getReferenceAtDistance(distance, this.getTranslation());
+          dragVerse.val = new VerseRef(position.book, position.chapter, 1);
         },
         onpointerup: (e: PointerEvent) => {
           if (!this.isHolding.val) return;

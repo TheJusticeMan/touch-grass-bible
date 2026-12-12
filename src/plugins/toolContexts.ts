@@ -1,5 +1,5 @@
 import type { TranslationManager } from "../core/TranslationManager";
-import type { bibleData } from "../models/VerseRef";
+import type { BibleRuntime } from "../models/BibleRuntime";
 
 export type TranslationToolInfo = {
   code: string;
@@ -11,7 +11,7 @@ export type TranslationToolInfo = {
 
 export type LoadedStudyTranslation = {
   code: string;
-  bible: bibleData;
+  bible: BibleRuntime;
 };
 
 export type TranslationToolsContext = {
@@ -25,10 +25,6 @@ type TranslationManagerForTools = Pick<
   TranslationManager,
   "availableTranslations" | "ensureLoaded" | "getTranslationMetadata"
 >;
-
-function textOrNull(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
 
 export function createAppTranslationToolsContext(
   manager: TranslationManagerForTools,
@@ -46,10 +42,10 @@ export function createAppTranslationToolsContext(
         const info = manager.getTranslationMetadata(code);
         return {
           code,
-          shortname: textOrNull(info?.shortname) ?? code,
-          name: textOrNull(info?.name) ?? code,
-          lang: textOrNull(info?.lang),
-          copyright: textOrNull(info?.copyright_statement),
+          shortname: info?.shortName ?? code,
+          name: info?.name ?? code,
+          lang: info?.language ?? null,
+          copyright: info?.rights.statement ?? null,
         };
       }),
   };

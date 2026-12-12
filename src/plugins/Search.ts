@@ -1,6 +1,6 @@
 import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } from "@touchgrass/framework";
 import Plugin from "../core/Plugin";
-import { VerseRef, bibleData } from "../models/VerseRef";
+import { VerseRef } from "../models/VerseRef";
 import { BibleSearchCategoryID, GoToVerseCategoryID, TSKCrossRefCategoryID } from "./categoryIDs";
 import { BibleMatch, parseGoToVerseQuery } from "./searchParser.ts";
 import {
@@ -44,9 +44,8 @@ export default class BibleSearchPlugin extends Plugin {
 /**
  * Command-palette category that scans the active Bible text for verse matches.
  *
- * It searches the currently selected `VerseRef.bible` for case-insensitive
- * substring matches, stops collecting at the palette item limit, and renders
- * each match with its verse text.
+ * It searches the fully loaded runtime for the selected translation, returns a
+ * bounded set of matches, and renders each match with its verse text.
  *
  * @remarks
  * An empty query clears results. Selecting a verse updates the app verse and
@@ -58,8 +57,11 @@ export default class BibleSearchPlugin extends Plugin {
  */
 class BibleSearchCategory extends CommandCategory<VerseRef> {
   allItems = van.state<VerseRef[]>([]);
-  criteria: Array<(item: VerseRef) => string> = [verse => verse.toString(), verse => verse.vTXT];
-  bible: bibleData = {}; // Default to an empty object
+  criteria: Array<(item: VerseRef) => string> = [
+    verse => verse.toString(),
+    verse =>
+      this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? "",
+  ];
 
   constructor(
     state: stateMapping<CommandPaletteState>,
@@ -69,34 +71,14 @@ class BibleSearchCategory extends CommandCategory<VerseRef> {
   }
 
   getItems(): VerseRef[] {
-    this.bible = VerseRef.bible;
     const query = this.state.query.val.trim();
     if (!query) {
       this.allItems.val = [];
       return super.getItems();
     }
-
-    const maxResults = this.state.maxItems.val;
-
-    const results: VerseRef[] = [];
-    const quarylcase = query.toLowerCase();
-
-    for (const book in this.bible) {
-      const chapters = this.bible[book];
-      for (let chapter = 1; chapter < chapters.length; chapter++) {
-        const verses = chapters[chapter];
-        for (let verse = 1; verse < verses!.length; verse++) {
-          if (verses![verse]!.toLowerCase().includes(quarylcase)) {
-            results.push(new VerseRef(book, chapter, verse));
-            if (results.length >= maxResults) {
-              this.allItems.val = results;
-              return super.getItems();
-            }
-          }
-        }
-      }
-    }
-
+    const results = this.plugin.app.translationManager
+      .search(query, this.plugin.app.translationState.val, this.state.maxItems.val)
+      .map(hit => new VerseRef(hit.reference.book, hit.reference.chapter, hit.reference.verse));
     this.allItems.val = results;
     return super.getItems();
   }
@@ -104,7 +86,8 @@ class BibleSearchCategory extends CommandCategory<VerseRef> {
   renderItem(verse: VerseRef): CommandItem {
     return {
       title: verse.toString(),
-      description: verse.vTXT,
+      description:
+        this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? "",
       context: () => {
         this.plugin.app.verseState.val = verse;
         return { topCategory: TSKCrossRefCategoryID };
@@ -152,7 +135,12 @@ export class GoToVerseCategory extends CommandCategory<BibleMatch> {
   }
 
   getItems(): BibleMatch[] {
-    this.allItems.val = parseGoToVerseQuery(this.state.query.val, VerseRef.booksOfTheBible, VerseRef.bible);
+    const runtime = this.plugin.app.translationManager.getLoadedTranslation(
+      this.plugin.app.translationState.val,
+    );
+    this.allItems.val = runtime
+      ? parseGoToVerseQuery(this.state.query.val, VerseRef.booksOfTheBible, runtime)
+      : [];
     if (this.allItems.val.length === 0 && this.state.topCategory.val === GoToVerseCategoryID) {
       this.allItems.val = VerseRef.booksOfTheBible.map(book => ({ book }));
     }
@@ -166,7 +154,8 @@ export class GoToVerseCategory extends CommandCategory<BibleMatch> {
 
     return {
       title: book + (chapter ? ` ${chapter}` : "") + (verse ? `:${verse}` : ""),
-      description: verseRef.vTXT,
+      description:
+        this.plugin.app.translationManager.getVerseText(verseRef, this.plugin.app.translationState.val) ?? "",
       context: () => {
         this.plugin.app.verseState.val = verseRef;
         return { topCategory: TSKCrossRefCategoryID };

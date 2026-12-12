@@ -122,4 +122,25 @@ export class InternalPlugins extends eInternalPlugins<TouchGrassBibleApp> {
   constructor(public app: TouchGrassBibleApp) {
     super(app);
   }
+
+  override async load(): Promise<this> {
+    if (this.loaded.val) return this;
+
+    await this.onload();
+    this.loaded.val = true;
+    const plugins = [...this.children.val];
+    const results = await Promise.allSettled(plugins.map(plugin => plugin.load()));
+
+    for (const [index, result] of results.entries()) {
+      if (result.status !== "rejected") continue;
+      const plugin = plugins[index] as ePlugin<TouchGrassBibleApp>;
+      this.app.console.error(
+        `Internal plugin "${plugin.manifest.name}" (${plugin.manifest.id}) failed to load; continuing with other plugins.`,
+        result.reason,
+      );
+      await this.removeChild(plugin);
+    }
+
+    return this;
+  }
 }

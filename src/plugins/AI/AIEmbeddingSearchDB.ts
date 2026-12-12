@@ -1,5 +1,6 @@
 import { create, insertMultiple, search } from "@orama/orama";
-import { VerseRef, type bibleData, type translation } from "../../models/VerseRef";
+import type { BibleRuntime } from "../../models/BibleRuntime";
+import { canonicalizeBookId } from "../../models/Scripture";
 
 type EmbeddingVerseRecord = {
   book: string;
@@ -112,44 +113,26 @@ function dequantizeEmbedding(values: Int16Array, start: number, dimensions: numb
   return out;
 }
 
-function getBibleForTranslation(value?: string): bibleData | null {
-  if (!value) {
-    return VerseRef.bibleTranslations[VerseRef.defaultTranslation] || null;
-  }
-
-  const key = value.toUpperCase() as translation;
-  return VerseRef.bibleTranslations[key] || VerseRef.bibleTranslations[VerseRef.defaultTranslation] || null;
-}
-
 function flattenBibleLayout(
-  bible: bibleData,
+  bible: BibleRuntime,
 ): Array<{ book: string; chapter: number; verse: number; text: string }> {
-  const refs: Array<{ book: string; chapter: number; verse: number; text: string }> = [];
-
-  for (const book of Object.keys(bible)) {
-    const chapters = bible[book];
-    for (let chapterIndex = 1; chapterIndex < chapters.length; chapterIndex++) {
-      const chapter = chapters[chapterIndex];
-      if (!Array.isArray(chapter)) continue;
-      for (let verseIndex = 1; verseIndex < chapter.length; verseIndex++) {
-        const text = chapter[verseIndex];
-        if (!text) continue;
-        refs.push({ book, chapter: chapterIndex, verse: verseIndex, text });
-      }
-    }
-  }
-
-  return refs;
+  return bible.getAllVerses().map(({ reference, text }) => ({
+    book: reference.book,
+    chapter: reference.chapter,
+    verse: reference.verse,
+    text,
+  }));
 }
 
 function verseTextFromBible(
-  bible: bibleData | null,
+  bible: BibleRuntime | null,
   book: string,
   chapter: number,
   verse: number,
   fallback = "",
 ): string {
-  return bible?.[book]?.[chapter]?.[verse] || fallback;
+  const bookId = canonicalizeBookId(book);
+  return (bookId ? bible?.getVerseText({ book: bookId, chapter, verse }) : undefined) ?? fallback;
 }
 
 /**
@@ -170,6 +153,17 @@ function verseTextFromBible(
  * @see AIEmbeddingSearchCategory
  */
 export class AIEmbeddingSearchDB {
+  constructor(private readonly loadBible?: (translation?: string) => Promise<BibleRuntime>) {}
+
+  private async getBibleForTranslation(value?: string): Promise<BibleRuntime | null> {
+    if (!this.loadBible) return null;
+    try {
+      return await this.loadBible(value);
+    } catch {
+      return null;
+    }
+  }
+
   private db: Awaited<ReturnType<typeof create>> | null = null;
   private initPromise: Promise<boolean> | null = null;
   private lastError = "";
@@ -466,7 +460,7 @@ export class AIEmbeddingSearchDB {
         }
 
         if (!Array.isArray(meta.verses) || meta.verses.length === 0) {
-          const bible = getBibleForTranslation(meta.translation);
+          const bible = await this.getBibleForTranslation(meta.translation);
           if (!bible) {
             continue;
           }
@@ -517,7 +511,7 @@ export class AIEmbeddingSearchDB {
           };
         }
 
-        const bible = getBibleForTranslation(meta.translation);
+        const bible = await this.getBibleForTranslation(meta.translation);
         const scale = meta.quantScale || 10000;
         let binResponse: Response | null = null;
 

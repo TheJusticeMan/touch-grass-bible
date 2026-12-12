@@ -7,10 +7,10 @@ import {
   mergeReactive,
   reactive,
   stateMapping,
-  van
+  van,
 } from "@touchgrass/framework";
 import Plugin from "../../core/Plugin";
-import { VerseRef } from "../../models/VerseRef";
+import { VerseRef, VerseRefRange } from "../../models/VerseRef";
 import KnowledgeBasePlugin from "../KnowledgeBase";
 import TSK from "../TSK";
 import { AICategoryID, AIEmbeddingSearchCategoryID } from "../categoryIDs";
@@ -62,7 +62,7 @@ const QUESTION_STOP_WORDS = new Set([
 type StudyBuildResult = {
   question: string;
   primaryVerses: VerseRef[];
-  crossReferences: VerseRef[];
+  crossReferences: VerseRefRange[];
   knowledgeBaseTopicId: number | null;
   knowledgeBaseTopicTitle: string | null;
   usedLLMSifting: boolean;
@@ -226,7 +226,9 @@ export default class AIPlugin extends Plugin {
     authorizeToolCall: (tool, args) =>
       this.authorizeToolCall(this.app.toolsAPI.getToolIdentifier(tool), args),
   });
-  private embeddingSearchDB: AIEmbeddingSearchDB = new AIEmbeddingSearchDB();
+  private embeddingSearchDB = new AIEmbeddingSearchDB(code =>
+    this.app.translationManager.ensureLoaded(code ?? this.app.translationState.val),
+  );
 
   /**
    * Loads saved AI settings and registers this plugin's palettes and views.
@@ -545,7 +547,7 @@ export default class AIPlugin extends Plugin {
     const crossReferences = this.findCrossReferences(primaryVerses, 16);
     const topicTitle = this.studyTitleForQuestion(normalizedQuestion);
     const content = this.buildKnowledgeBaseContent(normalizedQuestion, primaryVerses, crossReferences);
-    const combinedVerses = [...primaryVerses, ...crossReferences];
+    const combinedVerses = [...primaryVerses, ...crossReferences.map(range => range.start)];
 
     let knowledgeBaseTopicId: number | null = null;
     let knowledgeBaseTopicTitle: string | null = null;
@@ -609,40 +611,20 @@ export default class AIPlugin extends Plugin {
   }
 
   private findRelevantVersesWithScores(question: string): VerseScoreMatch[] {
-    const normalizedQuestion = question.toLowerCase();
+    const normalizedQuestion = question.toLocaleLowerCase("en");
     const keywords = this.extractKeywords(question);
+    const runtime = this.app.translationManager.getLoadedTranslation(this.app.translationState.val);
+    if (!runtime) return [];
+
     const results: VerseScoreMatch[] = [];
-    const bible = VerseRef.bible;
-
-    for (const book of VerseRef.booksOfTheBible) {
-      const chapters = bible[book];
-      if (!chapters) continue;
-
-      for (let chapter = 1; chapter < chapters.length; chapter++) {
-        const verses = chapters[chapter];
-        if (!verses) continue;
-
-        for (let verse = 1; verse < verses.length; verse++) {
-          const text = verses[verse];
-          if (!text) continue;
-
-          const lowerText = text.toLowerCase();
-          let score = 0;
-
-          if (normalizedQuestion.length > 7 && lowerText.includes(normalizedQuestion)) {
-            score += 10;
-          }
-
-          for (const keyword of keywords) {
-            if (lowerText.includes(keyword)) {
-              score += keyword.length >= 6 ? 2 : 1;
-            }
-          }
-
-          if (score > 0) {
-            results.push({ verse: new VerseRef(book, chapter, verse), score });
-          }
-        }
+    for (const { reference, text } of runtime.getAllVerses()) {
+      const lowerText = text.toLocaleLowerCase("en");
+      let score = normalizedQuestion.length > 7 && lowerText.includes(normalizedQuestion) ? 10 : 0;
+      for (const keyword of keywords) {
+        if (lowerText.includes(keyword)) score += keyword.length >= 6 ? 2 : 1;
+      }
+      if (score > 0) {
+        results.push({ verse: new VerseRef(reference.book, reference.chapter, reference.verse), score });
       }
     }
 
@@ -650,7 +632,6 @@ export default class AIPlugin extends Plugin {
       const currentVerse = this.app.verseState.val;
       return currentVerse ? [{ verse: currentVerse, score: 1 }] : [];
     }
-
     results.sort((a, b) => b.score - a.score);
     return results.slice(0, 120);
   }
@@ -748,7 +729,7 @@ export default class AIPlugin extends Plugin {
     const candidates = scoredMatches.slice(0, 60).map(match => ({
       osis: match.verse.toOSIS(),
       ref: match.verse.toString(),
-      text: match.verse.vTXT,
+      text: this.app.translationManager.getVerseText(match.verse, this.app.translationState.val) ?? "",
       score: match.score,
     }));
     if (candidates.length === 0) return [];
@@ -825,16 +806,16 @@ export default class AIPlugin extends Plugin {
     }
   }
 
-  private findCrossReferences(seedVerses: VerseRef[], limit: number): VerseRef[] {
+  private findCrossReferences(seedVerses: VerseRef[], limit: number): VerseRefRange[] {
     const tskPlugin = this.getTSKPlugin();
     if (!tskPlugin || seedVerses.length === 0) return [];
 
     const primary = new Set(seedVerses.map(verse => verse.toOSIS()));
     const seen = new Set<string>();
-    const output: VerseRef[] = [];
+    const output: VerseRefRange[] = [];
 
     for (const verse of seedVerses) {
-      const refs = tskPlugin.crossRefsForVerse(verse);
+      const refs = tskPlugin.crossReferenceRangesForVerse(verse);
       for (const ref of refs) {
         const osis = ref.toOSIS();
         if (primary.has(osis) || seen.has(osis)) continue;
@@ -850,13 +831,19 @@ export default class AIPlugin extends Plugin {
   private buildKnowledgeBaseContent(
     question: string,
     primaryVerses: VerseRef[],
-    crossReferences: VerseRef[],
+    crossReferences: VerseRefRange[],
   ): string {
     const translation = this.app.translationState.val;
-    const formatList = (verses: VerseRef[]) => {
-      if (verses.length === 0) return "- (No verses found yet)";
-      return verses
-        .map(verse => `- ${verse.toString()} - ${verse.text(translation) || verse.vTXT}`)
+    const formatList = (references: Array<VerseRef | VerseRefRange>) => {
+      if (references.length === 0) return "- (No verses found yet)";
+      return references
+        .map(reference => {
+          const text =
+            reference instanceof VerseRefRange
+              ? this.app.translationManager.getRangeText(reference, translation)
+              : this.app.translationManager.getVerseText(reference, translation);
+          return `- ${reference.toString()} - ${text ?? ""}`;
+        })
         .join("\n");
     };
 
@@ -1031,7 +1018,7 @@ class AICommandPalette extends CommandCategory<string> {
         this.plugin.chat.apiKey = apiKey;
         const verse = this.plugin.app.verseState.val;
         const contextPrompt = verse
-          ? `[Current verse: ${verse.toString()} - "${verse.vTXT}"]\n\n${command}`
+          ? `[Current verse: ${verse.toString()} - "${this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? ""}"]\n\n${command}`
           : command;
 
         this.inFlightResponse.val = { question: command, answer: "" };
@@ -1163,19 +1150,19 @@ class AIStudyView extends View {
                   onclick: () => (this.plugin.app.verseState.val = verse),
                   style: "cursor:pointer;",
                 },
-                `${verse.toString()} - ${verse.vTXT}`,
+                `${verse.toString()} - ${this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? ""}`,
               ),
             ),
           ),
           h3("Cross References"),
           ul(
-            ...result.crossReferences.map(verse =>
+            ...result.crossReferences.map(range =>
               li(
                 {
-                  onclick: () => (this.plugin.app.verseState.val = verse),
+                  onclick: () => (this.plugin.app.verseState.val = range.start),
                   style: "cursor:pointer;",
                 },
-                `${verse.toString()} - ${verse.vTXT}`,
+                `${range.toString()} - ${this.plugin.app.translationManager.getRangeText(range, this.plugin.app.translationState.val) ?? ""}`,
               ),
             ),
           ),

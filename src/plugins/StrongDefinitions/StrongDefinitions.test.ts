@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type TouchGrassBibleApp from "../../main";
+import { BibleRuntime } from "../../models/BibleRuntime";
 import { VerseRef, type bibleData } from "../../models/VerseRef";
 import StrongDefinitionsPlugin, {
   parseStrongNumbers,
@@ -57,7 +58,13 @@ function makeApp(strongBible: bibleData = {}) {
     addVerseAction,
     removeVerseAction: vi.fn(),
     translationManager: {
-      ensureLoaded: vi.fn().mockResolvedValue(strongBible),
+      ensureLoaded: vi
+        .fn()
+        .mockResolvedValue(
+          Object.keys(strongBible).length
+            ? BibleRuntime.fromLegacyJson("KJV STRONGS", strongBible)
+            : undefined,
+        ),
     },
     console: { warn: vi.fn(), error: vi.fn() },
   } as unknown as TouchGrassBibleApp;

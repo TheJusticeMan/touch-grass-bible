@@ -1,5 +1,6 @@
 import type { Tool } from "../core/ToolsAPI";
-import type { bibleData } from "../models/VerseRef";
+import type { BibleRuntime } from "../models/BibleRuntime";
+import { canonicalizeBookId, type BookId } from "../models/Scripture";
 import type { LoadedStudyTranslation, TranslationToolsContext } from "./toolContexts";
 import { resolveAvailableTranslation } from "./toolUtils";
 
@@ -44,10 +45,9 @@ const MAX_PASSAGE_VERSES = 100;
 const MAX_CONTEXT_VERSES = 10;
 const MAX_SEARCH_RESULTS = 50;
 
-function requireBook(bible: bibleData, requestedBook: string): string {
-  const normalized = requestedBook.trim().toLowerCase();
-  const book = Object.keys(bible).find(candidate => candidate.toLowerCase() === normalized);
-  if (!book) throw new Error(`Book not found: ${requestedBook}`);
+function requireBook(bible: BibleRuntime, requestedBook: string): BookId {
+  const book = canonicalizeBookId(requestedBook);
+  if (!book || !bible.getBookIds().includes(book)) throw new Error(`Book not found: ${requestedBook}`);
   return book;
 }
 
@@ -63,7 +63,7 @@ async function loadTranslation(
 }
 
 export function getPassageFromBible(
-  bible: bibleData,
+  bible: BibleRuntime,
   input: StudyPassageInput,
   translation: string,
 ): StudyPassageResult {
@@ -79,9 +79,7 @@ export function getPassageFromBible(
   if (!Number.isInteger(endVerse) || endVerse < 1) {
     throw new Error("End verse must be a positive integer.");
   }
-  if (endVerse < input.startVerse) {
-    throw new Error("End verse must be greater than or equal to start verse.");
-  }
+  if (endVerse < input.startVerse) throw new Error("End verse must be greater than or equal to start verse.");
   if (endVerse - input.startVerse + 1 > MAX_PASSAGE_VERSES) {
     throw new Error(`Passage range cannot exceed ${MAX_PASSAGE_VERSES} verses.`);
   }
@@ -91,17 +89,17 @@ export function getPassageFromBible(
     throw new Error(`Context verses must be an integer between 0 and ${MAX_CONTEXT_VERSES}.`);
   }
 
-  const chapterData = bible[book]?.[input.chapter];
-  if (!Array.isArray(chapterData)) throw new Error(`Chapter not found: ${book} ${input.chapter}.`);
-  const lastVerse = chapterData.length - 1;
-  if (endVerse > lastVerse) {
-    throw new Error(`Verse not found: ${book} ${input.chapter}:${endVerse}.`);
-  }
+  const chapter = bible.getChapter(book, input.chapter);
+  if (!chapter) throw new Error(`Chapter not found: ${book} ${input.chapter}.`);
+  const lastVerse = chapter.length;
+  if (endVerse > lastVerse) throw new Error(`Verse not found: ${book} ${input.chapter}:${endVerse}.`);
 
-  const toItem = (verse: number): StudyVerseItem => ({
-    reference: `${book} ${input.chapter}:${verse}`,
-    text: chapterData[verse] as string,
-  });
+  const toItem = (verse: number): StudyVerseItem => {
+    const text = bible.getVerseText({ book, chapter: input.chapter, verse });
+    if (text === undefined)
+      throw new Error(`Verse is unavailable: ${book} ${input.chapter}:${verse} (${translation}).`);
+    return { reference: `${book} ${input.chapter}:${verse}`, text };
+  };
   const collect = (start: number, end: number): StudyVerseItem[] =>
     Array.from({ length: Math.max(end - start + 1, 0) }, (_, index) => toItem(start + index));
   const endLabel = endVerse === input.startVerse ? "" : `-${endVerse}`;
@@ -140,8 +138,8 @@ export function createBibleGetVerseTool(
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const book = requireBook(bible, args.book);
-      const text = bible[book]?.[args.chapter]?.[args.verse];
-      if (typeof text !== "string") {
+      const text = bible.getVerseText({ book, chapter: args.chapter, verse: args.verse });
+      if (text === undefined) {
         throw new Error(`Verse not found: ${book} ${args.chapter}:${args.verse} (${code})`);
       }
       return { reference: `${book} ${args.chapter}:${args.verse}`, translation: code, text };
@@ -173,15 +171,15 @@ export function createBibleGetChapterTool(
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const book = requireBook(bible, args.book);
-      const verses = bible[book]?.[args.chapter];
-      if (!Number.isInteger(args.chapter) || args.chapter < 1 || !Array.isArray(verses)) {
+      const verses = bible.getChapter(book, args.chapter);
+      if (!Number.isInteger(args.chapter) || args.chapter < 1 || !verses) {
         throw new Error(`Chapter not found: ${book} ${args.chapter} (${code})`);
       }
       return {
         reference: `${book} ${args.chapter}`,
         translation: code,
-        verses: verses.flatMap((text, index) =>
-          index > 0 && typeof text === "string" ? [{ verse: index, text }] : [],
+        verses: verses.flatMap(entry =>
+          entry.status === "present" ? [{ verse: entry.reference.verse, text: entry.text ?? "" }] : [],
         ),
       };
     },
@@ -243,22 +241,15 @@ export function createBibleSearchTool(
     getActivityText: args => `Searching the Bible for ${args.query}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
-      const query = args.query.trim().toLowerCase();
+      const query = args.query.trim();
       const limit = args.limit ?? 20;
-      const matches: SearchBibleResult["matches"] = [];
-      for (const [book, chapters] of Object.entries(bible)) {
-        for (let chapter = 1; chapter < chapters.length; chapter += 1) {
-          const verses = chapters[chapter];
-          if (!Array.isArray(verses)) continue;
-          for (let verse = 1; verse < verses.length; verse += 1) {
-            const text = verses[verse];
-            if (typeof text !== "string" || !text.toLowerCase().includes(query)) continue;
-            matches.push({ book, chapter, verse, text });
-            if (matches.length >= limit) return { translation: code, query: args.query.trim(), matches };
-          }
-        }
-      }
-      return { translation: code, query: args.query.trim(), matches };
+      const matches = bible.search(query, limit).map(({ reference, text }) => ({
+        book: reference.book,
+        chapter: reference.chapter,
+        verse: reference.verse,
+        text,
+      }));
+      return { translation: code, query, matches };
     },
   };
 }

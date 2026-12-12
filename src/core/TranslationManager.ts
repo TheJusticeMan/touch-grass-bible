@@ -1,36 +1,18 @@
 import { App, van } from "@touchgrass/framework";
-import { bibleData, translation, VerseRef } from "../models/VerseRef";
+import { BibleRuntime, type BibleSearchHit, type VerseEntry, type VerseLookup } from "../models/BibleRuntime";
+import type { ScriptureRange, ScriptureRef } from "../models/Scripture";
+import { parseTranslationCatalog, type TranslationManifestEntry } from "../models/TranslationCatalog";
+import type { translation } from "../models/VerseRef";
 
-type TranslationMetadata = {
-  name?: string;
-  shortname?: string;
-  module?: string;
-  [key: string]: unknown;
-};
-
-/**
- * Loads translation metadata and Bible text into the shared `VerseRef` store.
- *
- * The manager discovers available translation codes from the bundled metadata,
- * normalizes user-supplied codes, exposes reactive loading/loaded lists, and
- * fetches a translation on demand through the app's file facade.
- *
- * @remarks
- * Metadata is read once; if it is missing, invalid, or empty, availability falls
- * back to KJV. Concurrent requests for the same normalized code share one
- * pending load. Successful data is stored in `VerseRef.bibleTranslations`; load
- * failures are logged and rethrown to the caller.
- *
- * @see VerseRef
- * @see App.files
- */
+/** Owns validated, complete-in-memory translation runtimes for the application. */
 export class TranslationManager {
   readonly availableTranslations: translation[] = ["KJV"];
   readonly loadingTranslations = van.state<translation[]>([]);
   readonly loadedTranslations = van.state<translation[]>([]);
-  private readonly pendingLoads = new Map<translation, Promise<void>>();
-  private readonly metadataByCode = new Map<translation, TranslationMetadata>();
+  private readonly pendingLoads = new Map<translation, Promise<BibleRuntime>>();
+  private readonly metadataByCode = new Map<translation, TranslationManifestEntry>();
   private readonly loadingSet = new Set<translation>();
+  private readonly runtimes = new Map<translation, BibleRuntime>();
   private metadataLoaded = false;
 
   constructor(private readonly app: App) {}
@@ -39,129 +21,156 @@ export class TranslationManager {
     return version.trim().toUpperCase();
   }
 
-  getLoadedTranslation(version: translation): bibleData | undefined {
-    const normalizedVersion = this.normalizeVersion(version);
-    return (
-      VerseRef.bibleTranslations[normalizedVersion] ?? VerseRef.bibleTranslations[VerseRef.defaultTranslation]
-    );
+  getLoadedTranslation(version: translation): BibleRuntime | undefined {
+    return this.runtimes.get(this.normalizeVersion(version));
   }
 
-  async ensureLoaded(version: translation): Promise<bibleData | undefined> {
+  async ensureLoaded(version: translation): Promise<BibleRuntime> {
     const normalizedVersion = this.normalizeVersion(version);
-
-    if (this.isLoaded(normalizedVersion)) {
-      return this.getLoadedTranslation(normalizedVersion);
-    }
-
+    const loaded = this.runtimes.get(normalizedVersion);
+    if (loaded) return loaded;
     await this.loadTranslation(normalizedVersion);
-    return this.getLoadedTranslation(normalizedVersion);
+    const runtime = this.runtimes.get(normalizedVersion);
+    if (!runtime) throw new Error(`Translation did not become available after loading: ${normalizedVersion}`);
+    return runtime;
   }
 
   async loadAvailableTranslations(): Promise<void> {
-    if (this.metadataLoaded) {
-      return;
-    }
+    if (this.metadataLoaded) return;
 
     try {
-      const metadata = await this.app.files.loadJSON<Record<string, TranslationMetadata>>(
-        "assets/translations/metadata.json",
+      const payload = await this.app.files.loadJSON<unknown>("assets/translations/catalog.json");
+      const catalog = parseTranslationCatalog(payload);
+      this.metadataByCode.clear();
+      for (const entry of catalog.translations) this.metadataByCode.set(entry.id, entry);
+      this.availableTranslations.splice(
+        0,
+        this.availableTranslations.length,
+        ...catalog.translations.map(entry => entry.id),
       );
-      const available = new Set<translation>();
-
-      for (const [code, entry] of Object.entries(metadata ?? {})) {
-        const normalizedCode = String(entry?.shortname ?? code ?? "")
-          .trim()
-          .toUpperCase();
-        if (!normalizedCode) continue;
-        this.metadataByCode.set(normalizedCode, entry ?? {});
-        available.add(normalizedCode);
-      }
-
-      if (available.size > 0) {
-        this.availableTranslations.splice(
-          0,
-          this.availableTranslations.length,
-          ...Array.from(available.values()),
-        );
-      } else {
-        this.availableTranslations.splice(0, this.availableTranslations.length, "KJV");
-      }
-    } catch (error) {
-      this.app.console.warn?.("Failed to load translations metadata; defaulting to KJV only.", error);
-      this.availableTranslations.splice(0, this.availableTranslations.length, "KJV");
-    } finally {
       this.metadataLoaded = true;
+    } catch (error) {
+      this.metadataByCode.clear();
+      this.app.console.error("Failed to load translation catalog.", error);
+      throw error;
     }
   }
 
-  getTranslationMetadata(version: translation): TranslationMetadata | undefined {
-    return this.metadataByCode.get(version);
+  getTranslationMetadata(version: translation): TranslationManifestEntry | undefined {
+    return this.metadataByCode.get(this.normalizeVersion(version));
   }
 
   getTranslationDisplayName(version: translation): string {
-    const metadata = this.getTranslationMetadata(version);
-    const displayName = typeof metadata?.name === "string" ? metadata.name.trim() : "";
-    return displayName || version;
+    const normalized = this.normalizeVersion(version);
+    return this.getTranslationMetadata(normalized)?.name ?? normalized;
   }
 
   getTranslationShortName(version: translation): string {
-    const metadata = this.getTranslationMetadata(version);
-    const shortName = typeof metadata?.shortname === "string" ? metadata.shortname.trim() : "";
-    return shortName || version;
+    const normalized = this.normalizeVersion(version);
+    return this.getTranslationMetadata(normalized)?.shortName ?? normalized;
   }
 
   async loadTranslation(version: translation): Promise<void> {
-    if (!this.metadataLoaded) {
-      await this.loadAvailableTranslations();
-    }
+    if (!this.metadataLoaded) await this.loadAvailableTranslations();
+    const code = this.normalizeVersion(version);
+    if (this.runtimes.has(code)) return;
+    if (!this.availableTranslations.includes(code)) throw new Error(`Unknown translation: ${code}`);
 
-    const normalizedVersion = this.normalizeVersion(version);
-
-    if (VerseRef.bibleTranslations[normalizedVersion]) {
-      this.loadedTranslations.val = [...new Set([...this.loadedTranslations.val, normalizedVersion])];
+    const existing = this.pendingLoads.get(code);
+    if (existing) {
+      await existing;
       return;
     }
 
-    const existingLoad = this.pendingLoads.get(normalizedVersion);
-    if (existingLoad) {
-      await existingLoad;
-      return;
-    }
-
-    this.loadingSet.add(normalizedVersion);
-    this.loadingTranslations.val = Array.from(this.loadingSet);
-
+    const manifest = this.metadataByCode.get(code);
+    if (!manifest) throw new Error(`Unknown translation: ${code}`);
+    this.loadingSet.add(code);
+    this.loadingTranslations.val = [...this.loadingSet];
     const loadTask = (async () => {
-      this.app.console.log(`Loading translation ${normalizedVersion}`);
-      const data = await this.app.files.loadJSON<bibleData>(`assets/translations/${normalizedVersion}.json`);
-      VerseRef.bibleTranslations[normalizedVersion] = data;
-      this.loadedTranslations.val = [...new Set([...this.loadedTranslations.val, normalizedVersion])];
-      this.app.console.log(`Loaded translation ${normalizedVersion}`);
+      const data = await this.app.files.loadJSON<unknown>(`assets/translations/${manifest.asset.path}`);
+      const runtime = BibleRuntime.fromLegacyJson(code, data);
+      if (code === "KJV" && runtime.coverage !== "complete") {
+        throw new Error("KJV must contain all canonical books before the app can start.");
+      }
+      this.runtimes.set(code, runtime);
+      this.loadedTranslations.val = [...new Set([...this.loadedTranslations.val, code])];
+      return runtime;
     })();
-
-    this.pendingLoads.set(normalizedVersion, loadTask);
+    this.pendingLoads.set(code, loadTask);
 
     try {
       await loadTask;
     } catch (error) {
-      this.app.console.error(`Failed to load translation ${normalizedVersion}`, error);
+      this.app.console.error(`Failed to load translation ${code}`, error);
       throw error;
     } finally {
-      this.loadingSet.delete(normalizedVersion);
-      this.loadingTranslations.val = Array.from(this.loadingSet);
-      this.pendingLoads.delete(normalizedVersion);
+      this.loadingSet.delete(code);
+      this.loadingTranslations.val = [...this.loadingSet];
+      this.pendingLoads.delete(code);
     }
   }
 
+  getVerse(reference: Pick<ScriptureRef, "book" | "chapter" | "verse">, version: translation): VerseLookup {
+    return this.requireLoaded(version).getVerse(reference);
+  }
+
+  getVerseText(
+    reference: Pick<ScriptureRef, "book" | "chapter" | "verse">,
+    version: translation,
+  ): string | undefined {
+    return this.requireLoaded(version).getVerseText(reference);
+  }
+
+  getRangeText(range: ScriptureRange, version: translation, limit = 10): string | undefined {
+    return this.requireLoaded(version).getRangeText(range, limit);
+  }
+
+  getChapter(book: string, chapter: number, version: translation): VerseEntry[] | undefined {
+    return this.requireLoaded(version).getChapter(book, chapter);
+  }
+
+  search(query: string, version: translation, limit = 50): BibleSearchHit[] {
+    return this.requireLoaded(version).search(query, limit);
+  }
+
+  getRandomVerse(version: translation, random?: () => number): ScriptureRef {
+    return this.requireLoaded(version).getRandomVerse(random);
+  }
+
+  getDistance(reference: Pick<ScriptureRef, "book" | "chapter" | "verse">, version: translation): number {
+    return this.requireLoaded(version).getDistance(reference);
+  }
+
+  getReferenceAtDistance(distance: number, version: translation): ScriptureRef {
+    return this.requireLoaded(version).getReferenceAtDistance(distance);
+  }
+
+  getNextChapter(
+    reference: Pick<ScriptureRef, "book" | "chapter" | "verse">,
+    version: translation,
+  ): ScriptureRef {
+    return this.requireLoaded(version).getNextChapter(reference);
+  }
+
+  getPreviousChapter(
+    reference: Pick<ScriptureRef, "book" | "chapter" | "verse">,
+    version: translation,
+  ): ScriptureRef {
+    return this.requireLoaded(version).getPreviousChapter(reference);
+  }
+
   isLoaded(version: translation): boolean {
-    const normalizedVersion = this.normalizeVersion(version);
-    return (
-      !!VerseRef.bibleTranslations[normalizedVersion] ||
-      this.loadedTranslations.val.includes(normalizedVersion)
-    );
+    return this.runtimes.has(this.normalizeVersion(version));
   }
 
   isLoading(version: translation): boolean {
     return this.loadingSet.has(this.normalizeVersion(version));
+  }
+
+  private requireLoaded(version: translation): BibleRuntime {
+    const code = this.normalizeVersion(version);
+    const runtime = this.runtimes.get(code);
+    if (!runtime) throw new Error(`Translation is not loaded: ${code}`);
+    return runtime;
   }
 }

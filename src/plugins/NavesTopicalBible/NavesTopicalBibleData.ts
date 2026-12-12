@@ -1,3 +1,4 @@
+import type { BibleRuntime } from "../../models/BibleRuntime";
 import { VerseRef } from "../../models/VerseRef";
 
 export type NaveTopic = {
@@ -61,17 +62,21 @@ function parseReferencePart(reference: string): ParsedReferencePart | null {
   };
 }
 
-function getChapterCount(book: string): number {
-  return Math.max((VerseRef.bible?.[book]?.length ?? 2) - 1, 1);
+function getChapterCount(book: string, runtime?: BibleRuntime): number {
+  return runtime ? runtime.getChapterCount(book) : 1;
 }
 
-function getVerseCount(book: string, chapter: number): number {
-  return Math.max((VerseRef.bible?.[book]?.[chapter]?.length ?? 2) - 1, 1);
+function getVerseCount(book: string, chapter: number, runtime?: BibleRuntime): number {
+  return runtime ? runtime.getVerseCount(book, chapter) : 1;
 }
 
-function toBoundaryLocation(part: ParsedReferencePart, boundary: "start" | "end"): VerseLocation {
-  const chapter = part.chapter ?? (boundary === "start" ? 1 : getChapterCount(part.book));
-  const verse = part.verse ?? (boundary === "start" ? 1 : getVerseCount(part.book, chapter));
+function toBoundaryLocation(
+  part: ParsedReferencePart,
+  boundary: "start" | "end",
+  runtime?: BibleRuntime,
+): VerseLocation {
+  const chapter = part.chapter ?? (boundary === "start" ? 1 : getChapterCount(part.book, runtime));
+  const verse = part.verse ?? (boundary === "start" ? 1 : getVerseCount(part.book, chapter, runtime));
 
   return {
     book: part.book,
@@ -140,7 +145,7 @@ export function buildNaveIndex(topics: NaveTopic[]): NaveIndex {
   };
 }
 
-function parseNaveReference(reference: string): NaveReferenceRange | null {
+function parseNaveReference(reference: string, runtime?: BibleRuntime): NaveReferenceRange | null {
   const [startText, endText] = reference.split("-");
   const startPart = parseReferencePart(startText);
   const endPart = parseReferencePart(endText ?? startText);
@@ -148,21 +153,21 @@ function parseNaveReference(reference: string): NaveReferenceRange | null {
   if (!startPart || !endPart) return null;
 
   return {
-    start: toBoundaryLocation(startPart, "start"),
-    end: toBoundaryLocation(endPart, "end"),
+    start: toBoundaryLocation(startPart, "start", runtime),
+    end: toBoundaryLocation(endPart, "end", runtime),
   };
 }
 
-export function getReferenceStartVerse(reference: string): VerseRef | null {
-  const parsed = parseNaveReference(reference);
+export function getReferenceStartVerse(reference: string, runtime?: BibleRuntime): VerseRef | null {
+  const parsed = parseNaveReference(reference, runtime);
 
   if (!parsed) return null;
 
   return new VerseRef(parsed.start.book, parsed.start.chapter, parsed.start.verse);
 }
 
-export function referenceContainsVerse(reference: string, verse: VerseRef): boolean {
-  const parsed = parseNaveReference(reference);
+export function referenceContainsVerse(reference: string, verse: VerseRef, runtime?: BibleRuntime): boolean {
+  const parsed = parseNaveReference(reference, runtime);
 
   if (!parsed) return false;
 
@@ -184,8 +189,12 @@ export function getRelatedTopics(index: NaveIndex, topic: NaveTopicNode): NaveTo
     .filter((relatedNode): relatedNode is NaveTopicNode => relatedNode !== undefined);
 }
 
-export function findTopicsForVerse(index: NaveIndex, verse: VerseRef): NaveTopicNode[] {
+export function findTopicsForVerse(
+  index: NaveIndex,
+  verse: VerseRef,
+  runtime?: BibleRuntime,
+): NaveTopicNode[] {
   return index.nodes
-    .filter(topic => topic.verses.some(reference => referenceContainsVerse(reference, verse)))
+    .filter(topic => topic.verses.some(reference => referenceContainsVerse(reference, verse, runtime)))
     .sort((left, right) => left.depth - right.depth || left.fullTitle.localeCompare(right.fullTitle));
 }

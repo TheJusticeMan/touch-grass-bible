@@ -1,14 +1,19 @@
 import { describe, expect, test } from "vitest";
-import type { bibleData } from "../models/VerseRef";
+import { BibleRuntime } from "../models/BibleRuntime";
 import { parseGoToVerseQuery } from "./searchParser.ts";
 
 const books = ["GENESIS", "JOHN", "JONAH"];
 
-const mockBible: bibleData = {
-  GENESIS: [[], ["", "Genesis 1:1"], ["", "Genesis 2:1", "Genesis 2:2"], ["", "Genesis 3:1", "Genesis 3:2"]],
-  JOHN: [[], ["", "John 1:1"], ["", "John 2:1"], ["", "John 3:1", "John 3:2", "John 3:3"]],
-  JONAH: [[], ["", "Jonah 1:1"], ["", "Jonah 2:1"]],
-};
+const mockBible = BibleRuntime.fromLegacyJson("TEST", {
+  GENESIS: [
+    null,
+    [null, "Genesis 1:1"],
+    [null, "Genesis 2:1", "Genesis 2:2"],
+    [null, "Genesis 3:1", "Genesis 3:2"],
+  ],
+  JOHN: [null, [null, "John 1:1"], [null, "John 2:1"], [null, "John 3:1", "John 3:2", "John 3:3"]],
+  JONAH: [null, [null, "Jonah 1:1"], [null, "Jonah 2:1"]],
+});
 
 describe("parseGoToVerseQuery", () => {
   test("returns all chapters for a fully matched book", () => {

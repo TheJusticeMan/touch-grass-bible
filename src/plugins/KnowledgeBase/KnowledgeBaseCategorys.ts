@@ -1,4 +1,3 @@
-import { VerseRef } from "@touch-grass-bible";
 import {
   CommandCategory,
   CommandItem,
@@ -9,6 +8,7 @@ import {
   van,
 } from "@touchgrass/framework";
 import { Trash2 } from "lucide";
+import { VerseRef, VerseRefRange } from "../../models/VerseRef";
 import {
   KnowledgeBaseCategoryID,
   KnowledgeBaseVerseListCategoryID,
@@ -106,8 +106,8 @@ export class TopicLabels extends CommandCategory<Topic> {
  * @see KnowledgeBasePlugin
  * @see TopicLabels
  */
-export class VerseListCategory extends CommandCategory<VerseRef> {
-  allItems: State<VerseRef[]>;
+export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange> {
+  allItems: State<(VerseRef | VerseRefRange)[]>;
   isediting: State<boolean> = van.state(false);
   constructor(
     state: stateMapping<CommandPaletteState>,
@@ -140,14 +140,16 @@ export class VerseListCategory extends CommandCategory<VerseRef> {
     van.derive(() => (this.title.val = `Topic: ${this.plugin.currentTopic.val.title.val}`));
   }
 
-  criteria = [(item: VerseRef) => item.toString()];
+  criteria = [(item: VerseRef | VerseRefRange) => item.toString()];
 
-  renderItem(item: VerseRef): CommandItem {
+  renderItem(item: VerseRef | VerseRefRange): CommandItem {
+    const range = item instanceof VerseRefRange ? item : new VerseRefRange(item);
     return {
-      title: item.toString(),
-      description: "",
-      click: () => ((this.plugin.app.verseState.val = item), true),
-      context: () => ((this.plugin.app.verseState.val = item), { topCategory: TSKCrossRefCategoryID }),
+      title: range.toString(),
+      description:
+        this.plugin.app.translationManager.getRangeText(range, this.plugin.app.translationState.val) ?? "",
+      click: () => ((this.plugin.app.verseState.val = range.start), true),
+      context: () => ((this.plugin.app.verseState.val = range.start), { topCategory: TSKCrossRefCategoryID }),
       extras: this.isediting.val
         ? div(
             {
@@ -156,7 +158,7 @@ export class VerseListCategory extends CommandCategory<VerseRef> {
               onclick: (e: Event) => {
                 e.stopPropagation();
                 this.plugin.currentTopic.val.verses.val = this.plugin.currentTopic.val.verses.val.filter(
-                  v => !v.isSame(item),
+                  reference => reference.toOSIS() !== range.toOSIS(),
                 );
                 this.updateViewState({ topCategory: KnowledgeBaseVerseListCategoryID });
               },

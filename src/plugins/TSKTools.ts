@@ -1,5 +1,5 @@
 import type { Tool } from "../core/ToolsAPI";
-import { VerseRef } from "../models/VerseRef";
+import { VerseRef, VerseRefRange } from "../models/VerseRef";
 import type { TranslationToolsContext } from "./toolContexts";
 import { resolveAvailableTranslation } from "./toolUtils";
 
@@ -9,7 +9,15 @@ export type CrossReferenceToolResult = {
   reference: string;
   osis: string;
   translation: string;
-  references: { reference: string; osis: string; votes: number; text: string | null }[];
+  references: {
+    reference: string;
+    osis: string;
+    startOsis: string;
+    endOsis: string;
+    isRange: boolean;
+    votes: number;
+    text: string | null;
+  }[];
 };
 
 const MAX_CROSS_REFERENCE_RESULTS = 50;
@@ -84,11 +92,14 @@ export function createBibleGetCrossReferencesTool(
       const verse = VerseRef.fromOSIS(`${bookCode}.${chapter}.${verseNumber}`);
       const references = rankCrossReferences(crossReferences, verse.toOSIS(), args.limit ?? 20).map(
         ({ reference, votes }) => {
-          const target = VerseRef.fromOSIS(reference);
-          const text = loaded.bible[target.book]?.[target.chapter]?.[target.verse];
+          const target = VerseRefRange.fromOSIS(reference);
+          const text = loaded.bible.getRangeText(target, 50);
           return {
-            reference: `${target.book} ${target.chapter}:${target.verse}`,
+            reference: target.toString(),
             osis: target.toOSIS(),
+            startOsis: target.start.toOSIS(),
+            endOsis: target.end.toOSIS(),
+            isRange: target.isRange,
             votes,
             text: typeof text === "string" ? text : null,
           };

@@ -9,7 +9,7 @@ import {
 import { GitCompare } from "lucide";
 import Plugin from "../core/Plugin";
 import { BibleTopics, BibleTopicsType } from "../models/BibleTopics";
-import { VerseRef } from "../models/VerseRef";
+import { VerseRef, VerseRefRange } from "../models/VerseRef";
 import { TopicListCategoryID, TSKCrossRefCategoryID } from "./categoryIDs";
 
 /**
@@ -37,7 +37,7 @@ export default class TopicalBiblePlugin extends Plugin {
       this.console.error("Failed to load topics.json. Topical Bible will be unavailable.", e);
     }
 
-    this.registerPalette(TopicListCategoryID, ({ state }) => new topicListCategory(state, this));
+    this.registerPalette(TopicListCategoryID, ({ state }) => new topicListCategory(state, this), false);
 
     this.addVerseAction({
       id: "topic",
@@ -76,11 +76,17 @@ export default class TopicalBiblePlugin extends Plugin {
  * @see TopicalBiblePlugin
  * @see VerseRef
  */
-class topicListCategory extends CommandCategory<VerseRef | string> {
-  allItems = van.state<(VerseRef | string)[]>([]);
-  criteria: Array<(item: VerseRef | string) => string> = [
+class topicListCategory extends CommandCategory<VerseRef | VerseRefRange | string> {
+  allItems = van.state<(VerseRef | VerseRefRange | string)[]>([]);
+  criteria: Array<(item: VerseRef | VerseRefRange | string) => string> = [
     item => (typeof item === "string" ? item : item.toString()),
-    item => (typeof item === "string" ? item : item.vTXT),
+    item =>
+      typeof item === "string"
+        ? item
+        : (this.plugin.app.translationManager.getRangeText(
+            item instanceof VerseRefRange ? item : new VerseRefRange(item),
+            this.plugin.app.translationState.val,
+          ) ?? ""),
   ];
 
   constructor(
@@ -108,18 +114,16 @@ class topicListCategory extends CommandCategory<VerseRef | string> {
       const topic = this.plugin.topic.val;
       const query = this.state.query.val.trim();
 
-      if (topic) {
-        this.title.val = `Topic: ${topic.toTitleCase()}`;
-        return this.plugin.topics.get(topic);
-      }
-
-      this.title.val = "Topics (www.openbible.info)";
+      this.description.val = topic
+        ? `References for ${topic.toTitleCase()} from OpenBible.info`
+        : "List of topics from OpenBible.info";
+      if (topic) return this.plugin.topics.get(topic);
       if (!query) return [];
       return this.plugin.topics.keys;
     });
   }
 
-  renderItem(command: VerseRef | string): CommandItem {
+  renderItem(command: VerseRef | VerseRefRange | string): CommandItem {
     if (typeof command === "string") {
       return {
         title: command.toTitleCase(),
@@ -136,15 +140,17 @@ class topicListCategory extends CommandCategory<VerseRef | string> {
       };
     }
 
+    const range = command instanceof VerseRefRange ? command : new VerseRefRange(command);
     return {
-      title: command.toString(),
-      description: command.vTXT,
+      title: range.toString(),
+      description:
+        this.plugin.app.translationManager.getRangeText(range, this.plugin.app.translationState.val) ?? "",
       context: () => {
-        this.plugin.app.verseState.val = command;
+        this.plugin.app.verseState.val = range.start;
         return { topCategory: TSKCrossRefCategoryID };
       },
       click: () => {
-        this.plugin.app.verseState.val = command;
+        this.plugin.app.verseState.val = range.start;
         return true;
       },
     };

@@ -1,7 +1,17 @@
 #!/usr/bin/env node
 /* eslint-disable security/detect-non-literal-fs-filename */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { createTranslationCatalog } from "./translation-catalog.mjs";
 
 const root = process.cwd();
 const sourceDir = join(root, "processing");
@@ -61,11 +71,30 @@ for (const asset of legacyAssets) {
 }
 
 if (existsSync(translationsSourceDir)) {
-  const translationFiles = readdirSync(translationsSourceDir).filter(file => file.endsWith(".json"));
+  const metadataPath = join(translationsSourceDir, "metadata.json");
+  const sourceMetadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+  const translationFiles = readdirSync(translationsSourceDir).filter(
+    file => file.endsWith(".json") && file !== "metadata.json",
+  );
+  const assetRecords = [];
   for (const file of translationFiles) {
-    copyFileSync(join(translationsSourceDir, file), join(translationsDestDir, file));
+    const sourcePath = join(translationsSourceDir, file);
+    const bytes = readFileSync(sourcePath);
+    copyFileSync(sourcePath, join(translationsDestDir, file));
     copied += 1;
+    assetRecords.push({
+      file,
+      bytes: bytes.byteLength,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
   }
+
+  const catalog = createTranslationCatalog(sourceMetadata, assetRecords);
+  const catalogPath = join(translationsDestDir, "catalog.json");
+  writeFileSync(catalogPath, JSON.stringify(catalog, null, 2));
+  rmSync(join(translationsDestDir, "metadata.json"), { force: true });
+  copied += 1;
+  console.log(`Wrote catalog with ${catalog.translations.length} translation(s) -> ${catalogPath}`);
 }
 
 if (existsSync(mapSourcePath)) {

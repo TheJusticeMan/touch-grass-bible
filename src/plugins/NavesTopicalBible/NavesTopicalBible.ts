@@ -105,7 +105,7 @@ export default class NavesTopicalBiblePlugin extends Plugin {
       this.console.error("Failed to load parsed-nave.json. Nave's Topical Bible will be unavailable.", e);
     }
 
-    this.registerPalette(NavesTopicListCategoryID, ({ state }) => new NavesTopicCategory(state, this));
+    this.registerPalette(NavesTopicListCategoryID, ({ state }) => new NavesTopicCategory(state, this), false);
     const getNodes = () => this.index.nodes;
     this.addAPIcommand(createBibleSearchTopicsTool(getNodes));
     this.addAPIcommand(createBibleGetTopicTool(getNodes));
@@ -142,8 +142,14 @@ export default class NavesTopicalBiblePlugin extends Plugin {
     return this.index.nodeById.get(topicId);
   }
 
+  getReferenceRuntime() {
+    const runtime = this.app.translationManager.getLoadedTranslation("KJV");
+    if (!runtime) throw new Error("KJV must be resident before Nave reference lookup.");
+    return runtime;
+  }
+
   topicsForVerse(verse: VerseRef): NaveTopicNode[] {
-    return findTopicsForVerse(this.index, verse);
+    return findTopicsForVerse(this.index, verse, this.getReferenceRuntime());
   }
 
   openTopic(topicId: string): void {
@@ -247,7 +253,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
       if (selectedTopic) {
         const verseCommands = selectedTopic.verses
           .map(reference => {
-            const verse = getReferenceStartVerse(reference);
+            const verse = getReferenceStartVerse(reference, this.plugin.getReferenceRuntime());
             return verse
               ? {
                   kind: "verse" as const,
@@ -266,7 +272,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
             } => command !== null,
           );
 
-        this.title.val = formatTopicPath(selectedTopic.path);
+        this.description.val = `Subtopics, related topics, and references for ${formatTopicPath(selectedTopic.path)}`;
         return [
           ...getChildTopics(this.plugin.index, selectedTopic).map(topic => ({
             kind: "topic" as const,
@@ -284,7 +290,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
 
       if (focusedTopicIds.length > 0) {
         const verse = this.plugin.app.verseState.val;
-        this.title.val = `Nave topics for ${verse.toString()}`;
+        this.description.val = `Nave topics for ${verse.toString()}`;
 
         return focusedTopicIds
           .map(topicId => this.plugin.topicById(topicId))
@@ -296,7 +302,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
           }));
       }
 
-      this.title.val = "Nave's Topical Bible";
+      this.description.val = "Browse Nave's Topical Bible topics, subtopics, and verses";
       if (!query) return [];
 
       return this.plugin.index.nodes.map(topic => ({
@@ -328,7 +334,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
 
     return {
       title: command.verse.toString(),
-      description: `${command.reference} - ${command.verse.vTXT}`,
+      description: `${command.reference} - ${this.plugin.app.translationManager.getVerseText(command.verse, this.plugin.app.translationState.val) ?? ""}`,
       click: () => ((this.plugin.app.verseState.val = command.verse), true),
     };
   }

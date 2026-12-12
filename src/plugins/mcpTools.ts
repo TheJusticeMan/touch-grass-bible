@@ -1,3 +1,5 @@
+import { BibleRuntime } from "../models/BibleRuntime";
+import { parseTranslationCatalog } from "../models/TranslationCatalog";
 import { createBibleGetTopicTool, createBibleSearchTopicsTool } from "./NavesTopicalBible/NavesTools";
 import { buildNaveIndex, type NaveTopic } from "./NavesTopicalBible/NavesTopicalBibleData";
 import {
@@ -15,6 +17,12 @@ export type McpStudyToolContext = {
   crossReferences: Record<string, [string, number][]>;
   naveTopics: NaveTopic[];
 };
+
+export { parseTranslationCatalog };
+
+export function createBibleRuntime(translationId: string, data: unknown): BibleRuntime {
+  return BibleRuntime.fromLegacyJson(translationId, data);
+}
 
 export function createMcpToolSet(context: McpStudyToolContext) {
   const nodes = buildNaveIndex(context.naveTopics).nodes;

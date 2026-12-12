@@ -155,53 +155,58 @@ function registerTools(server, tools, z) {
 }
 
 async function createToolRuntime(assetsDirectory, userDataDirectory, sessions, mcpToolsPath) {
-  const [{ McpServer }, { StreamableHTTPServerTransport }, { z }, { createMcpToolSet }] = await Promise.all([
+  const [
+    { McpServer },
+    { StreamableHTTPServerTransport },
+    { z },
+    { createMcpToolSet, createBibleRuntime, parseTranslationCatalog },
+  ] = await Promise.all([
     import("@modelcontextprotocol/sdk/server/mcp.js"),
     import("@modelcontextprotocol/sdk/server/streamableHttp.js"),
     import("zod"),
     import(pathToFileURL(mcpToolsPath).href),
   ]);
   const token = await loadOrCreateToken(path.join(userDataDirectory, "mcp-server-token"));
-  const metadataPath = path.join(assetsDirectory, "translations", "metadata.json");
-  const metadata = JSON.parse(await fs.readFile(metadataPath, "utf8"));
   const [crossReferences, naveTopics] = await Promise.all([
     fs.readFile(path.join(assetsDirectory, "crossrefs.json"), "utf8").then(JSON.parse),
     fs.readFile(path.join(assetsDirectory, "parsed-nave.json"), "utf8").then(JSON.parse),
   ]);
+  const translationCatalogPath = path.join(assetsDirectory, "translations", "catalog.json");
+  const translationCatalog = parseTranslationCatalog(
+    JSON.parse(await fs.readFile(translationCatalogPath, "utf8")),
+  );
   const translationCache = new Map();
 
-  async function loadTranslation(code = "KJV") {
+  async function loadTranslation(code = translationCatalog.defaultTranslation) {
     const requested = String(code).trim().toUpperCase();
-    const entry = Object.entries(metadata).find(
-      ([key, info]) =>
-        key.toUpperCase() === requested || String(info?.shortname ?? "").toUpperCase() === requested,
+    const entry = translationCatalog.translations.find(
+      candidate => candidate.id === requested || candidate.shortName.toUpperCase() === requested,
     );
     if (!entry) throw new Error(`Translation not found: ${code}`);
-    const [filename, info] = entry;
-    if (!translationCache.has(filename)) {
-      const filePath = path.join(assetsDirectory, "translations", `${filename}.json`);
-      translationCache.set(filename, JSON.parse(await fs.readFile(filePath, "utf8")));
+    if (!translationCache.has(entry.id)) {
+      const filePath = path.join(assetsDirectory, "translations", entry.asset.path);
+      translationCache.set(
+        entry.id,
+        createBibleRuntime(entry.id, JSON.parse(await fs.readFile(filePath, "utf8"))),
+      );
     }
-    return { code: filename, info, bible: translationCache.get(filename) };
+    return { code: entry.id, info: entry, bible: translationCache.get(entry.id) };
   }
 
   const translationContext = {
-    availableTranslations: () =>
-      Array.from(
-        new Set(Object.entries(metadata).flatMap(([code, info]) => [code, String(info?.shortname ?? code)])),
-      ),
-    defaultTranslation: () => "KJV",
+    availableTranslations: () => translationCatalog.translations.map(entry => entry.id),
+    defaultTranslation: () => translationCatalog.defaultTranslation,
     async loadTranslation(code) {
       const loaded = await loadTranslation(code);
       return { code: loaded.code, bible: loaded.bible };
     },
     listTranslations: () =>
-      Object.entries(metadata).map(([code, info]) => ({
-        code,
-        shortname: info?.shortname ?? code,
-        name: info?.name ?? code,
-        lang: info?.lang ?? null,
-        copyright: info?.copyright_statement ?? null,
+      translationCatalog.translations.map(entry => ({
+        code: entry.id,
+        shortname: entry.shortName,
+        name: entry.name,
+        lang: entry.language,
+        copyright: entry.rights.statement,
       })),
   };
   const tools = createMcpToolSet({ translations: translationContext, crossReferences, naveTopics });

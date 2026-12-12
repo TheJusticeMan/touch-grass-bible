@@ -1,4 +1,4 @@
-import type { bibleData } from "../models/VerseRef";
+import type { BibleRuntime } from "../models/BibleRuntime";
 
 export type BibleMatch = {
   book: string;
@@ -14,10 +14,10 @@ const normalizeQuerySegment = (value: string): string =>
 
 export function parseGoToVerseQuery(
   query: string,
-  booksOfTheBible: string[],
-  bible: bibleData,
+  booksOfTheBible: readonly string[],
+  runtime: BibleRuntime,
 ): BibleMatch[] {
-  const eat = (q: string, list: string[]) => {
+  const eat = (q: string, list: readonly string[]) => {
     const normalizedQ = normalizeQuerySegment(q);
     if (!normalizedQ) return [];
 
@@ -63,7 +63,7 @@ export function parseGoToVerseQuery(
     const strictChapterMatch = remainingRaw.match(/^(\d+)(.*)$/);
     if (strictChapterMatch && strictChapterMatch[2].trim().length > 0) {
       const chapter = parseInt(strictChapterMatch[1], 10);
-      if (chapter < 1 || chapter >= bible[book].length) return [];
+      if (chapter < 1 || chapter > runtime.getChapterCount(book)) return [];
 
       const verseSegment = normalizeQuerySegment(strictChapterMatch[2]);
       if (!verseSegment.length) return [{ book, chapter }];
@@ -72,7 +72,7 @@ export function parseGoToVerseQuery(
       if (!strictVerseMatch) return [];
 
       const verse = parseInt(strictVerseMatch[1], 10);
-      if (verse < 1 || verse >= bible[book]![chapter]!.length) return [];
+      if (verse < 1 || verse > runtime.getVerseCount(book, chapter)) return [];
 
       // Any trailing non-delimiter content after verse makes this query invalid.
       if (normalizeQuerySegment(strictVerseMatch[2]).length > 0) return [];
@@ -80,7 +80,7 @@ export function parseGoToVerseQuery(
       return [{ book, chapter, verse }];
     }
 
-    const chapterList = Array.from({ length: bible[book].length - 1 }, (_, i) => (i + 1).toString());
+    const chapterList = Array.from({ length: runtime.getChapterCount(book) }, (_, i) => (i + 1).toString());
     const chapterMatches = eat(remaining, chapterList);
 
     let chapter: number | undefined;
@@ -94,7 +94,7 @@ export function parseGoToVerseQuery(
         return [{ book, chapter }];
       }
 
-      const verseList = Array.from({ length: bible[book]![chapter]!.length - 1 }, (_, i) =>
+      const verseList = Array.from({ length: runtime.getVerseCount(book, chapter) }, (_, i) =>
         (i + 1).toString(),
       );
       const verseMatches = eat(verseRemaining, verseList);

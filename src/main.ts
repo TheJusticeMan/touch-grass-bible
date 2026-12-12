@@ -142,13 +142,11 @@ export default class TouchGrassBibleApp extends App {
     this.ensureMainScreenTab();
 
     await this.translationManager.loadAvailableTranslations();
-    const defaultTranslation: translation = this.translationManager.availableTranslations[0] || "KJV";
-    VerseRef.defaultTranslation = defaultTranslation;
-    try {
-      await this.translationManager.loadTranslation(defaultTranslation);
-    } catch (e) {
-      this.console.error(`Failed to load default translation ${defaultTranslation}.`, e);
-    }
+    const defaultTranslation: translation = this.translationManager.availableTranslations.includes("KJV")
+      ? "KJV"
+      : this.translationManager.availableTranslations[0];
+    await this.translationManager.loadTranslation(defaultTranslation);
+    this.translationState.val = defaultTranslation;
     this.registerWorkspaceViews();
 
     van.derive(() => (this.console.enabled = this.settings.enableLogging.val));

@@ -262,5 +262,9 @@
     "research": 1,
     "module_version": "6.2.0",
     "audio_structure": null
+  },
+  "YLT": {
+    "name": "Young's Literal Translation",
+    "shortname": "YLT"
   }
 }

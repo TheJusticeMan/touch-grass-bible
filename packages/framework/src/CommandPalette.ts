@@ -175,6 +175,19 @@ class LoadableCommandCategory<T = unknown> {
   }
 }
 
+function sortPalettesByOrder(
+  palettes: LoadableCommandCategory[],
+  order: string[],
+): LoadableCommandCategory[] {
+  return [...palettes].sort((left, right) => {
+    const leftIndex = order.indexOf(left.id);
+    const rightIndex = order.indexOf(right.id);
+    const leftOrder = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
+    const rightOrder = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
+    return leftOrder - rightOrder;
+  });
+}
+
 /**
  * Singleton workspace view that hosts the app's command and navigation palette.
  *
@@ -373,19 +386,24 @@ export class CommandPalette extends View<CommandPaletteState> {
       const order = this.settings.categoryOrder.val;
       if (!order.length) return;
 
-      const sortedPalettes = [...this.registeredPalettes.val].sort((a, b) => {
-        const ai = order.indexOf(a.id);
-        const bi = order.indexOf(b.id);
-        const aIndex = ai === -1 ? Number.MAX_SAFE_INTEGER : ai;
-        const bIndex = bi === -1 ? Number.MAX_SAFE_INTEGER : bi;
-        return aIndex - bIndex;
-      });
+      const currentPalettes = this.registeredPalettes.val;
+      const sortedPalettes = sortPalettesByOrder(currentPalettes, order);
       if (
-        JSON.stringify(sortedPalettes.map(p => p.id)) ===
-        JSON.stringify(this.registeredPalettes.val.map(p => p.id))
+        JSON.stringify(sortedPalettes.map(palette => palette.id)) ===
+        JSON.stringify(currentPalettes.map(palette => palette.id))
       )
         return;
-      setTimeout(() => (this.registeredPalettes.val = sortedPalettes));
+
+      setTimeout(() => {
+        const latestPalettes = this.registeredPalettes.val;
+        const latestSortedPalettes = sortPalettesByOrder(latestPalettes, this.settings.categoryOrder.val);
+        if (
+          JSON.stringify(latestSortedPalettes.map(palette => palette.id)) !==
+          JSON.stringify(latestPalettes.map(palette => palette.id))
+        ) {
+          this.registeredPalettes.val = latestSortedPalettes;
+        }
+      });
     });
   }
 
@@ -554,6 +572,8 @@ export class CommandPalette extends View<CommandPaletteState> {
    * @param id - Stable id used for palette lookup and persisted order.
    * The `cfn` factory is invoked lazily on first category access. Set `hidden`
    * to keep the category out of the ordinary visible list while retaining lookup.
+   * Provide `name` and `description` to keep the Navigator entry meaningful before
+   * the category factory runs, especially when its title changes with context.
    * @returns Wrapper for the lazily loaded category.
    */
   registerPalette<T>({
@@ -564,6 +584,8 @@ export class CommandPalette extends View<CommandPaletteState> {
     id: string;
     cfn: (args: { id: string; state: stateMapping<CommandPaletteState> }) => CommandCategory<T>;
     hidden?: boolean;
+    name?: string;
+    description?: string;
   }): LoadableCommandCategory<T> {
     const palette = new LoadableCommandCategory(cfn, id, this.state) as LoadableCommandCategory;
     if (hidden) {

@@ -303,7 +303,10 @@ class JournalPanel extends View {
     return div(
       { class: "entry is-verse", oncontextmenu: e => this.contextMenuHandler(e, journalEntry) },
       div({ class: "ref" }, verse.toString()),
-      div({ class: "text" }, verse.text(this.plugin.app.translationState.val)),
+      div(
+        { class: "text" },
+        this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? "",
+      ),
       div({ class: "time" }, journalEntry.time),
     );
   }

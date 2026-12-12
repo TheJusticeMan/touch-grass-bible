@@ -10,7 +10,7 @@ import {
   View,
 } from "@touchgrass/framework";
 import { Bookmark, ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide";
-import { OSIS, VerseRef } from "src/models/VerseRef";
+import { OSIS, parseVerseReference, VerseRef, VerseRefRange } from "src/models/VerseRef";
 import { VerseHighlightPatterns } from "src/ui/VerseScreen";
 import Plugin from "../../core/Plugin";
 import { KnowledgeBaseCategoryID, KnowledgeBaseVerseListCategoryID } from "../categoryIDs";
@@ -18,12 +18,13 @@ import "./KnowledgeBase.css";
 import { TopicLabels, VerseListCategory } from "./KnowledgeBaseCategorys";
 
 const { div, button, input, span, hr } = van.tags;
+type KnowledgeReference = VerseRef | VerseRefRange;
 
 export type Topic = {
   id: number;
   title: State<string>;
   content: State<string>;
-  verses: State<VerseRef[]>;
+  verses: State<KnowledgeReference[]>;
   children: State<number[]>;
 };
 
@@ -51,6 +52,10 @@ const defaultKnowledgeBaseSettings: KnowledgeBasePluginSettings = {
     },
   ],
 };
+
+function referenceContainsVerse(reference: KnowledgeReference, verse: VerseRef): boolean {
+  return reference instanceof VerseRefRange ? reference.contains(verse) : reference.isSame(verse);
+}
 
 /**
  * Owns personal knowledge topics, their persistence, views, and palette categories.
@@ -132,14 +137,16 @@ export default class KnowledgeBasePlugin extends Plugin {
 
   syncTopicStatus(verseInfo: { verse: VerseRef; event: Event; element: HTMLElement }) {
     const usedTopics = van.state(
-      this.realTopics.val.filter(topic => topic.verses.val.some(v => v.isSame(verseInfo.verse))),
+      this.realTopics.val.filter(topic =>
+        topic.verses.val.some(reference => referenceContainsVerse(reference, verseInfo.verse)),
+      ),
     );
     const isAddingTopic = van.state(false);
     const newTopicLabel = van.state("");
 
     const refreshUsedTopics = () => {
       usedTopics.val = this.realTopics.val.filter(topic =>
-        topic.verses.val.some(v => v.isSame(verseInfo.verse)),
+        topic.verses.val.some(reference => referenceContainsVerse(reference, verseInfo.verse)),
       );
     };
 
@@ -151,14 +158,16 @@ export default class KnowledgeBasePlugin extends Plugin {
     };
 
     const addVerseToTopic = (topic: Topic) => {
-      if (!topic.verses.val.some(v => v.isSame(verseInfo.verse))) {
+      if (!topic.verses.val.some(reference => referenceContainsVerse(reference, verseInfo.verse))) {
         topic.verses.val = [...topic.verses.val, verseInfo.verse];
       }
       refreshUsedTopics();
     };
 
     const removeVerseFromTopic = (topic: Topic) => {
-      topic.verses.val = topic.verses.val.filter(v => !v.isSame(verseInfo.verse));
+      topic.verses.val = topic.verses.val.filter(
+        reference => !referenceContainsVerse(reference, verseInfo.verse),
+      );
       refreshUsedTopics();
     };
 
@@ -265,7 +274,12 @@ export default class KnowledgeBasePlugin extends Plugin {
     return Math.max(0, ...this.topics.val.map(q => q.id)) + 1;
   }
 
-  createTopic(title: string, content: string, verses: VerseRef[] = [], children: number[] = []): Topic {
+  createTopic(
+    title: string,
+    content: string,
+    verses: KnowledgeReference[] = [],
+    children: number[] = [],
+  ): Topic {
     const topic: Topic = {
       id: this.genID(),
       title: van.state(title.trim()),
@@ -293,9 +307,9 @@ export default class KnowledgeBasePlugin extends Plugin {
     }));
   }
 
-  private uniqueVerses(verses: VerseRef[]): VerseRef[] {
+  private uniqueVerses(verses: KnowledgeReference[]): KnowledgeReference[] {
     const seen = new Set<string>();
-    const deduped: VerseRef[] = [];
+    const deduped: KnowledgeReference[] = [];
 
     for (const verse of verses) {
       const key = verse.toOSIS();
@@ -319,7 +333,7 @@ export default class KnowledgeBasePlugin extends Plugin {
       id,
       title: van.state(title),
       content: van.state(content),
-      verses: van.state(verses.map(osis => VerseRef.fromOSIS(osis))),
+      verses: van.state(verses.map(osis => parseVerseReference(osis))),
       children: van.state(children),
     };
   }
@@ -513,30 +527,41 @@ class TopicView extends View<{ id: number }> {
           div(
             { class: "verses" },
             "Verses:",
-            this.cTopic.val.verses.val.map(v =>
-              div(
+            this.cTopic.val.verses.val.map(reference => {
+              const text =
+                reference instanceof VerseRefRange
+                  ? this.plugin.app.translationManager.getRangeText(
+                      reference,
+                      this.plugin.app.translationState.val,
+                    )
+                  : this.plugin.app.translationManager.getVerseText(
+                      reference,
+                      this.plugin.app.translationState.val,
+                    );
+              const selectedVerse = reference instanceof VerseRefRange ? reference.start : reference;
+              return div(
                 {
                   class: "verse",
                   onclick: () => (
                     this.plugin.app.workspace.layout.findOrCreateViewById("verse-screen"),
-                    (this.plugin.app.verseState.val = v)
+                    (this.plugin.app.verseState.val = selectedVerse)
                   ),
                 },
-                v.toString(),
-                div(highlight(v.text(this.plugin.app.translationState.val), VerseHighlightPatterns)),
+                reference.toString(),
+                div(highlight(text ?? "", VerseHighlightPatterns)),
                 span(
                   {
                     class: "icon-button delete",
                     onclick: () => {
                       this.cTopic.val.verses.val = this.cTopic.val.verses.val.filter(
-                        verse => !verse.isSame(v),
+                        verse => verse.toOSIS() !== reference.toOSIS(),
                       );
                     },
                   },
                   renderIcon(X),
                 ),
-              ),
-            ),
+              );
+            }),
             span(
               {
                 class: "icon-button",

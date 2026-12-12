@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { buildSync } from "esbuild";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.cwd();
@@ -45,6 +45,12 @@ export function buildElectronDist() {
   for (const entry of sourceEntries) {
     const sourcePath = join(electronSourceDir, entry);
     const targetPath = join(distDir, entry);
+    if (entry.endsWith(".test.js")) {
+      rmSync(targetPath, { force: true });
+      continue;
+    }
+    // The filename comes directly from readdirSync(electronSourceDir).
+    // eslint-disable-next-line security/detect-non-literal-fs-filename
     if (statSync(sourcePath).isFile()) {
       cpSync(sourcePath, targetPath);
     }

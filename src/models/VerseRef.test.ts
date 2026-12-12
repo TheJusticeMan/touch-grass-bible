@@ -1,80 +1,81 @@
 import { describe, expect, test } from "vitest";
-import { VerseRef } from "./VerseRef";
+import { createScriptureRef, parseOsisReference } from "./Scripture";
+import { VerseRef, VerseRefRange } from "./VerseRef";
 
 describe("VerseRef", () => {
-  test("constructor defaults to GENESIS 1:1", () => {
-    const ref = new VerseRef();
-    expect(ref.book).toBe("GENESIS");
-    expect(ref.chapter).toBe(1);
-    expect(ref.verse).toBe(1);
-  });
-
-  test("toOSIS converts correctly", () => {
-    const ref = new VerseRef("GENESIS", 1, 1);
-    expect(ref.toOSIS()).toBe("Gen.1.1");
-  });
-
-  test("toOSIS for JOHN 3:16", () => {
-    const ref = new VerseRef("JOHN", 3, 16);
+  test("normalizes a valid book name and serializes to OSIS", () => {
+    const ref = new VerseRef("john", 3, 16);
+    expect(ref.book).toBe("JOHN");
     expect(ref.toOSIS()).toBe("John.3.16");
+    expect(ref.toString()).toBe("John 3:16");
   });
 
-  test("fromOSIS parses correctly", () => {
+  test("rejects unknown books and invalid coordinates instead of inventing a verse", () => {
+    expect(createScriptureRef("Unknown", 1, 1).ok).toBe(false);
+    expect(() => new VerseRef("Unknown", 1, 1)).toThrow("Unknown Bible book");
+    expect(() => new VerseRef("John", 0, 1)).toThrow("positive safe integers");
+    expect(() => new VerseRef("John", 1, Number.NaN)).toThrow("positive safe integers");
+  });
+
+  test("parses a single OSIS verse", () => {
+    expect(VerseRef.fromOSIS("John.3.16")).toEqual(new VerseRef("JOHN", 3, 16));
+    expect(VerseRef.fromOSIS("Gen.1.1").book).toBe("GENESIS");
+  });
+
+  test("returns both endpoints when parsing an OSIS range", () => {
+    const parsed = parseOsisReference("John.3.16-John.3.18");
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.value).toEqual({
+        start: { book: "JOHN", chapter: 3, verse: 16 },
+        end: { book: "JOHN", chapter: 3, verse: 18 },
+      });
+    }
+    expect(() => VerseRef.fromOSIS("John.3.16-John.3.18")).toThrow("range");
+  });
+
+  test("parses same-book, cross-chapter, and cross-book passage labels", () => {
+    expect(VerseRefRange.fromOSIS("John.3.16-John.3.18").toString()).toBe("John 3:16–18");
+    expect(VerseRefRange.fromOSIS("Gen.27.46-Gen.28.2").toString()).toBe("Genesis 27:46–28:2");
+    const crossBook = VerseRefRange.fromOSIS("2John.1.1-3John.1.14");
+    expect(crossBook.toString()).toBe("2 John 1:1–3 John 1:14");
+    expect(crossBook.toOSIS()).toBe("2John.1.1-3John.1.14");
+    expect(crossBook.contains(new VerseRef("3 JOHN", 1, 10))).toBe(true);
+  });
+
+  test("keeps a single OSIS reference as a non-range value", () => {
+    const reference = VerseRefRange.fromOSIS("John.3.16");
+    expect(reference.isRange).toBe(false);
+    expect(reference.toString()).toBe("John 3:16");
+    expect(reference.toOSIS()).toBe("John.3.16");
+  });
+
+  test("reports malformed OSIS and reversed ranges", () => {
+    expect(VerseRef.parseOSIS("Unknown.1.1")).toMatchObject({ ok: false, error: { code: "unknown-book" } });
+    expect(VerseRef.parseOSIS("John.nope.1")).toMatchObject({ ok: false, error: { code: "invalid-number" } });
+    expect(VerseRef.parseOSIS("John.3.18-16")).toMatchObject({
+      ok: false,
+      error: { code: "reversed-range" },
+    });
+  });
+
+  test("keeps the OSIS getter consistent with the parsed reference", () => {
     const ref = VerseRef.fromOSIS("John.3.16");
-    expect(ref.book).toBe("JOHN");
-    expect(ref.chapter).toBe(3);
-    expect(ref.verse).toBe(16);
+    expect(ref.OSIS).toBe("John.3.16");
   });
 
-  test("fromOSIS returns GENESIS 1:1 for unknown book code", () => {
-    const ref = VerseRef.fromOSIS("Unknown.1.1");
-    expect(ref.book).toBe("GENESIS");
-    expect(ref.chapter).toBe(1);
-    expect(ref.verse).toBe(1);
+  test("compares immutable references", () => {
+    const ref = new VerseRef("JOHN", 3, 16);
+    expect(ref.isSameChapter(new VerseRef("JOHN", 3, 17))).toBe(true);
+    expect(ref.isSame(new VerseRef("JOHN", 3, 16))).toBe(true);
+    expect(Object.isFrozen(ref)).toBe(true);
   });
 
-  test("fromOSIS handles range (takes first part before dash)", () => {
-    const ref = VerseRef.fromOSIS("John.3.16-John.3.17");
-    expect(ref.book).toBe("JOHN");
-    expect(ref.chapter).toBe(3);
-    expect(ref.verse).toBe(16);
-  });
-
-  test("isSame returns true for identical verses", () => {
-    const a = new VerseRef("JOHN", 3, 16);
-    const b = new VerseRef("JOHN", 3, 16);
-    expect(a.isSame(b)).toBe(true);
-  });
-
-  test("isSame returns false for different verses", () => {
-    const a = new VerseRef("JOHN", 3, 16);
-    const b = new VerseRef("JOHN", 3, 17);
-    expect(a.isSame(b)).toBe(false);
-  });
-
-  test("isSameChapter returns true for same chapter", () => {
-    const a = new VerseRef("JOHN", 3, 16);
-    const b = new VerseRef("JOHN", 3, 1);
-    expect(a.isSameChapter(b)).toBe(true);
-  });
-
-  test("toString returns human-readable format", () => {
+  test("builds external URLs from canonical references", () => {
     const ref = new VerseRef("GENESIS", 1, 1);
-    expect(ref.toString()).toBe("Genesis 1:1");
-  });
-
-  test("OSIS setter updates book, chapter, verse", () => {
-    const ref = new VerseRef("GENESIS", 1, 1);
-    ref.OSIS = "John.3.16";
-    expect(ref.book).toBe("JOHN");
-    expect(ref.chapter).toBe(3);
-    expect(ref.verse).toBe(16);
-  });
-
-  test("setVerse updates verse and returns self", () => {
-    const ref = new VerseRef("JOHN", 3, 1);
-    const result = ref.setVerse(16);
-    expect(ref.verse).toBe(16);
-    expect(result).toBe(ref);
+    expect(ref.YouVersionURL).toBe("https://www.bible.com/bible/1/Gen.1.1");
+    expect(ref.blbURL).toBe("https://www.blueletterbible.org/kjv/Gen/1/1");
+    expect(ref.getGatewayURL("WEB")).toContain("version=WEB");
+    expect(new VerseRef("SONG SOLOMON", 1, 1).getGatewayURL()).toContain("SONG%20OF%20SOLOMON");
   });
 });

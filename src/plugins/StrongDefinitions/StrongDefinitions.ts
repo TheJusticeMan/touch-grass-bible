@@ -136,7 +136,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
 
     void Promise.all([this.app.translationManager.ensureLoaded(STRONGS_TRANSLATION), this.loadDefinitions()])
       .then(([bible]) => {
-        const text = bible?.[verse.book]?.[verse.chapter]?.[verse.verse];
+        const text = bible.getVerseText(verse);
         if (typeof text !== "string") {
           throw new Error(`No Strong's text is available for ${verse.toString()}.`);
         }

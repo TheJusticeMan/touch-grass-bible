@@ -68,7 +68,10 @@ function activeCategoryTitles(): string[] {
   );
 }
 
-afterEach(() => document.body.replaceChildren());
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.replaceChildren();
+});
 
 describe("active category rows", () => {
   test("places a palette menu button beside the search input", async () => {
@@ -131,5 +134,80 @@ describe("active category rows", () => {
     await flushMicrotasks(2);
     expect(activeCategoryTitles()).toContain("Second category");
     expect(activeCategoryTitles()).not.toContain("First category");
+  });
+
+  test("exposes explicit labels before lazy category construction", () => {
+    const { palette } = makeAppStub();
+    const topics = palette.registerPalette({
+      id: "topics",
+      cfn: ({ state }) => new EmptyCategory(state, "Topics (www.openbible.info)"),
+    });
+    const naves = palette.registerPalette({
+      id: "naves-topical-bible",
+      cfn: ({ state }) => new EmptyCategory(state, "Nave's Topical Bible"),
+    });
+
+    expect(topics.name).toBe("Topics");
+    expect(naves.name).toBe("Naves Topical Bible");
+    expect(topics.description).toBe('Load "Topics" to see more details');
+    expect(naves.description).toBe('Load "Naves Topical Bible" to see more details');
+  });
+
+  test("preserves palettes registered after a category sort is queued", async () => {
+    const { palette } = makeAppStub();
+    const pendingTimers: (() => void)[] = [];
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: TimerHandler) => {
+      if (typeof callback === "function") pendingTimers.push(callback);
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }) as typeof setTimeout);
+    palette.settings.categoryOrder.val = ["second-category", "first-category", "late-category"];
+    palette.registerPalette({
+      id: "first-category",
+      cfn: ({ state }) => new EmptyCategory(state, "First category"),
+    });
+    palette.registerPalette({
+      id: "second-category",
+      cfn: ({ state }) => new EmptyCategory(state, "Second category"),
+    });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    expect(pendingTimers.length).toBeGreaterThan(0);
+
+    palette.registerPalette({
+      id: "late-category",
+      cfn: ({ state }) => new EmptyCategory(state, "Late category"),
+    });
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    pendingTimers[0]();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+
+    const registeredIds = (
+      palette as unknown as { registeredPalettes: { val: Array<{ id: string }> } }
+    ).registeredPalettes.val.map(category => category.id);
+    expect(registeredIds).toEqual(["second-category", "first-category", "late-category"]);
+  });
+
+  test("shows categories registered after the navigator has mounted", async () => {
+    Platform.isWideScreen.val = true;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const { palette } = makeAppStub();
+
+    palette.open({ topCategory: "navigator" });
+    await flushMicrotasks(3);
+
+    palette.registerPalette({
+      id: "topics",
+      cfn: ({ state }) => new EmptyCategory(state, "Topics (www.openbible.info)"),
+    });
+    palette.registerPalette({
+      id: "naves-topical-bible",
+      cfn: ({ state }) => new EmptyCategory(state, "Nave's Topical Bible"),
+    });
+    await flushMicrotasks(3);
+
+    const visibleTitles = Array.from(document.querySelectorAll(".command-item .command-title")).map(
+      element => element.textContent?.trim() ?? "",
+    );
+    expect(visibleTitles).toContain("Topics (www.openbible.info)");
+    expect(visibleTitles).toContain("Nave's Topical Bible");
   });
 });
