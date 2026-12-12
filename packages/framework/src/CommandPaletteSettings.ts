@@ -10,7 +10,7 @@ export const DEFAULT_CATEGORY_ORDER: string[] = [
   "my-notes",
   "journal",
   "settings",
-  "ai",
+  "study-assistant",
 ];
 
 export const COMMAND_PALETTE_CONFIG_NAME = "command-palette";

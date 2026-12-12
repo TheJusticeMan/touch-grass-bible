@@ -111,4 +111,61 @@ describe("AIEmbeddingSearchCategory async results", () => {
     );
     expect(category.asyncStatus.val.state).toBe("success");
   });
+
+  test("shows a readable match-strength percentage on passage results", () => {
+    const plugin = {
+      settings: { aiApiKey: van.state("") },
+      app: {
+        verseState: { val: new VerseRef("GENESIS", 1, 1) },
+        settingsUI: { openPage: vi.fn() },
+      },
+    } as unknown as AIPlugin;
+    const category = new AIEmbeddingSearchCategory(makeState(), plugin, {} as AIEmbeddingSearchDB);
+    const item = category.renderItem({
+      type: "hit",
+      hit: { verse: new VerseRef("JOHN", 3, 16), text: "For God so loved the world", score: 0.82 },
+    });
+
+    expect(item.description).toBe("For God so loved the world; match strength 82%");
+  });
+
+  test.each([
+    "Add your AI provider's API key to search passages",
+    "Start Ollama on this computer to search for related passages",
+  ])("shows setup guidance for passage search errors", async guidance => {
+    vi.useFakeTimers();
+    const dbService = {
+      initialize: vi.fn().mockResolvedValue(false),
+      errorMessage: guidance,
+    } as unknown as AIEmbeddingSearchDB;
+    const plugin = {
+      settings: { aiApiKey: van.state("") },
+      app: {
+        verseState: { val: new VerseRef("GENESIS", 1, 1) },
+        settingsUI: { openPage: vi.fn() },
+      },
+    } as unknown as AIPlugin;
+    const category = new AIEmbeddingSearchCategory(makeState(), plugin, dbService);
+
+    category.state.query.val = "related passages";
+    await vi.advanceTimersByTimeAsync(250);
+    await flushMicrotasks();
+
+    expect(category.asyncStatus.val).toMatchObject({ state: "error", message: guidance });
+  });
+
+  test("explains the AI options needed to set up passage search", () => {
+    const plugin = {
+      settings: { aiApiKey: van.state("") },
+      app: {
+        verseState: { val: new VerseRef("GENESIS", 1, 1) },
+        settingsUI: { openPage: vi.fn() },
+      },
+    } as unknown as AIPlugin;
+    const category = new AIEmbeddingSearchCategory(makeState(), plugin, {} as AIEmbeddingSearchDB);
+    const setupAction = category.extras.val.find(item => item.title === "Set Up Passage Search");
+
+    expect(setupAction?.description).toContain("API key");
+    expect(setupAction?.description).toContain("Ollama");
+  });
 });

@@ -60,8 +60,8 @@ export default class StrongDefinitionsPlugin extends Plugin {
   async onload(): Promise<void> {
     this.addVerseAction({
       id: "strongs-definitions",
-      name: "Show Strong's definitions",
-      description: "Show clickable Strong's numbers for this verse.",
+      name: "Strong's Definitions",
+      description: "Select a numbered tag to explore its original Hebrew or Greek word and grammar",
       icon: BookOpenText,
       onTrigger: ({ verse, element }) => this.renderVerseInfo(verse, element),
     });
@@ -103,7 +103,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
         () =>
           p(
             { class: "strongs-lookup-status", hidden: !isLoading.val || !!errorMessage.val },
-            "Loading Strong's verse text...",
+            "Loading verse text",
           ),
         () => p({ class: "strongs-lookup-error", hidden: !errorMessage.val }, errorMessage.val),
         () =>
@@ -117,7 +117,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
               class: "strongs-lookup-status",
               hidden: isLoading.val || !!errorMessage.val || !verseText.val || strongNumbers.val.length > 0,
             },
-            "No Strong's numbers were found in this verse.",
+            "This verse has no word references to explore",
           ),
         () =>
           section(
@@ -144,8 +144,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
         strongNumbers.val = parseStrongNumbers(text);
       })
       .catch(error => {
-        const detail = error instanceof Error ? error.message : String(error);
-        errorMessage.val = `Could not load Strong's definitions: ${detail}`;
+        errorMessage.val = "Word definitions are unavailable right now. Try again later";
         this.console.warn("Could not load Strong's verse information:", error);
       })
       .finally(() => (isLoading.val = false));
@@ -163,7 +162,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
       const kind: StrongTagKind = match[1] ? "parsing" : "lexical";
       const isSelected = () => expandedTag.val?.number === number && expandedTag.val?.kind === kind;
       const label = kind === "parsing" ? `(${number})` : number;
-      const labelType = kind === "parsing" ? "grammatical parsing code" : "Strong's definition";
+      const labelType = kind === "parsing" ? "Grammar Details" : "Original Word Definition";
       children.push(
         button(
           {
@@ -195,11 +194,11 @@ export default class StrongDefinitionsPlugin extends Plugin {
       div(
         { class: "strongs-definition-heading" },
         span({ class: "strongs-definition-number" }, `(${number})`),
-        span({ class: "strongs-definition-lemma" }, "Grammatical parsing code"),
+        span({ class: "strongs-definition-lemma" }, "Grammar Details"),
       ),
       p(
         { class: "strongs-definition-text" },
-        "This parenthesized code identifies the grammatical form attached to the word in the tagged verse.",
+        "Shows the word's grammatical form in this verse",
       ),
     );
   }
@@ -219,7 +218,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
       return section(
         { class: "strongs-definition-missing" },
         span({ class: "strongs-definition-number" }, number),
-        p("Definition not found in the bundled dictionary."),
+        p("This definition is unavailable. Choose another number to explore a different word"),
       );
     }
 

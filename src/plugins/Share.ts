@@ -21,7 +21,7 @@ export default class SharePlugin extends Plugin {
     this.addVerseAction({
       id: "share-verse",
       name: "Share Verse",
-      description: "Copy a link to this verse to your clipboard.",
+      description: "Create a link you can send to someone",
       icon: Share2,
       onTrigger: verseInfo => {
         const verse = verseInfo.verse;
@@ -36,7 +36,7 @@ export default class SharePlugin extends Plugin {
             action: () => window.open(link.url, "_blank"),
           })),
           {
-            label: "Copy verse text to clipboard",
+            label: "Copy Verse Text to Clipboard",
             action: () => {
               navigator.clipboard.writeText(
                 `${this.app.translationManager.getVerseText(verse, translation) ?? ""} (${verse.toString()} ${translation})`,

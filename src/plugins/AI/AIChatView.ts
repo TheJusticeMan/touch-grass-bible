@@ -2,14 +2,14 @@ import { Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { MarkdownEditor, View, menu, renderIcon, van } from "@touchgrass/framework";
 import { Plus, Send, Square } from "lucide";
-import { AICategoryID } from "../categoryIDs";
 import type AIPlugin from "./AI";
+import { AISettingsID } from "./AI";
 import { sanitizeChatErrorMessage, type ChatMessage } from "./AIChat";
 import "./AIChat.css";
 
-const { button, code, details, div, form, h2, li, p, span, summary, ul } = van.tags;
+const { button, details, div, form, h2, li, p, span, strong, summary, ul } = van.tags;
 
-type ToolActivity = { toolName: string; activityText: string };
+type ToolActivity = { toolName: string; displayName: string; activityText: string };
 type ChatViewMessage = ChatMessage & { toolActivities?: ToolActivity[]; toolActivitiesOpen?: boolean };
 
 function toProviderMessage({ role, content, tool_calls, tool_call_id, name }: ChatViewMessage): ChatMessage {
@@ -22,17 +22,54 @@ const STUDY_SYSTEM_PROMPT = [
   "You are the Bible-study assistant inside Touch Grass Bible.",
   "Study in this order: establish the exact text and translation; observe what the passage says; read its immediate context; examine important words only when reliable lexical data is available; then consult cross-references.",
   "Keep direct observations, interpretation, inference, and application distinct. Preserve exact quoted wording and name its translation. Do not blend translations or invent verse wording.",
-  "Label source material such as TSK+ cross-references and Nave's topical entries; treat them as study leads, not proof that passages are explicitly linked.",
+  "Name the source of study leads: TSK+ suggestions come from the Treasury of Scripture Knowledge, and topical results come from Nave's Topical Bible.",
+  "Treat them as study leads, not proof that passages are explicitly linked.",
   "If a requested word definition or historical detail cannot be verified from available data, say so rather than guessing.",
 ].join(" ");
 
 function readableRequestError(error: unknown, apiKey: string): string {
   const rawMessage = error instanceof Error ? error.message : String(error);
-  const message = sanitizeChatErrorMessage(rawMessage, [apiKey]) || "Unknown error";
-  if (error instanceof TypeError && /failed to fetch|networkerror|load failed/i.test(rawMessage)) {
-    return `Could not reach the chat endpoint. Check its URL, network access, server CORS settings, and the app's Content Security Policy. Details: ${message}`;
+  const message = sanitizeChatErrorMessage(rawMessage, [apiKey]).toLowerCase();
+  if (
+    error instanceof TypeError &&
+    (message.includes("failed to fetch") || message.includes("network") || message.includes("load failed"))
+  ) {
+    return "Could not reach the assistant service. Check your connection and try again";
   }
-  return message;
+  if (
+    message.includes("401") ||
+    message.includes("403") ||
+    message.includes("unauthorized") ||
+    message.includes("invalid api key") ||
+    message.includes("invalid access key")
+  ) {
+    return "Check your assistant access key and try again";
+  }
+  if (message.includes("429") || message.includes("rate limit") || message.includes("too many requests")) {
+    return "The assistant service is receiving too many requests. Wait a moment and try again";
+  }
+  if (
+    message.includes("404") ||
+    message.includes("not found") ||
+    message.includes("unknown model") ||
+    message.includes("unsupported model")
+  ) {
+    return "Check the service address and selected model in Assistant Settings";
+  }
+  if (
+    message.includes("500") ||
+    message.includes("502") ||
+    message.includes("503") ||
+    message.includes("504") ||
+    message.includes("service unavailable") ||
+    message.includes("server error")
+  ) {
+    return "The assistant service is temporarily unavailable. Try again later";
+  }
+  if (message.includes("400") || message.includes("invalid request")) {
+    return "Check your message and assistant settings, then try again";
+  }
+  return "Could not get a response. Check your connection and Assistant Settings, then try again";
 }
 
 /**
@@ -64,7 +101,7 @@ export class AIChatView extends View {
   private abortController?: AbortController;
 
   constructor(public plugin: AIPlugin) {
-    super("Bible study chat", {});
+    super("Bible Study Chat", {});
   }
 
   create(): HTMLElement {
@@ -104,10 +141,13 @@ export class AIChatView extends View {
           button(
             {
               type: "button",
+              title: "Append Current Verse",
+              "aria-label": "Append Current Verse",
               onclick: (e: MouseEvent) =>
                 menu(e.currentTarget as HTMLElement, [
                   {
                     label: `Append ${this.plugin.app.verseState.val.toString()} (${this.plugin.app.translationState.val})`,
+
                     action: () => this.appendSelectedVerse(),
                   },
                 ]),
@@ -117,12 +157,18 @@ export class AIChatView extends View {
           div(
             { class: "ai-chat-send-actions" },
             span(
-              { onclick: () => this.plugin.app.settingsUI.openPage("ai") },
+              {
+                class: "ai-chat-model-name",
+                title: () => this.plugin.settings.aiModel.val,
+                onclick: () => this.plugin.app.settingsUI.openPage(AISettingsID),
+              },
               () => this.plugin.settings.aiModel.val,
             ),
             button(
               {
                 type: "submit",
+                title: "Send or Stop Response",
+                "aria-label": "Send or Stop Response",
                 disabled: () => !this.isSending.val && !this.draft.val.trim(),
               },
               () => (this.isSending.val ? renderIcon(Square) : renderIcon(Send)),
@@ -146,10 +192,8 @@ export class AIChatView extends View {
     if (messages.length === 0) {
       return div(
         { class: "ai-chat-empty" },
-        h2("Start with the text"),
-        p(
-          "Ask a question or begin with a passage. The assistant will keep Scripture text, context, and interpretation distinct.",
-        ),
+        h2("Explore Scripture"),
+        p("Ask a question or enter a verse reference to keep text, context, and interpretation distinct"),
         div(
           { class: "ai-chat-suggestions" },
           button(
@@ -157,7 +201,7 @@ export class AIChatView extends View {
               type: "button",
               onclick: () => this.setPrompt("Explain John 3:16 in its immediate context."),
             },
-            "Explain a verse in context",
+            "Explain a Verse in Context",
           ),
           button(
             {
@@ -165,7 +209,7 @@ export class AIChatView extends View {
               onclick: () =>
                 this.setPrompt("Compare John 3:16 in KJV and WEB, keeping the wording separate."),
             },
-            "Compare translations",
+            "Compare Translations",
           ),
         ),
       );
@@ -179,33 +223,45 @@ export class AIChatView extends View {
             type: "button",
             onclick: () => this.clearConversation(),
           },
-          "Clear chat",
+          "Clear Chat",
         ),
       ),
       ...messages.map((message, index) =>
         div(
           {
             class: `ai-chat-message is-${message.role}`,
-            title: "Click for message actions",
+            title: "Open Message Actions",
             onclick: (event: MouseEvent) => this.openMessageMenu(event, index, message),
           },
           message.toolActivities?.length
-            ? details(
-                {
-                  class: "ai-chat-tool-details",
-                  open: message.toolActivitiesOpen ?? false,
-                  ontoggle: (event: Event) =>
-                    this.setToolActivitiesOpen(index, (event.currentTarget as HTMLDetailsElement).open),
-                },
-                summary(`Tools called (${message.toolActivities.length})`),
-                this.renderToolActivities(message.toolActivities),
+            ? div(
+                { class: "ai-chat-tool-details-row" },
+                details(
+                  {
+                    class: "ai-chat-tool-details",
+                    open: message.toolActivitiesOpen ?? false,
+                    ontoggle: (event: Event) =>
+                      this.setToolActivitiesOpen(index, (event.currentTarget as HTMLDetailsElement).open),
+                  },
+                  summary(() =>
+                    this.isSending.val
+                      ? message.toolActivities?.at(-1)?.activityText || "..."
+                      : "What the Assistant Did",
+                  ),
+                  this.renderToolActivities(message.toolActivities),
+                ),
+                span(
+                  { class: "ai-chat-tool-count" },
+                  `${message.toolActivities.length} ${message.toolActivities.length === 1 ? "action" : "actions"}`,
+                ),
               )
             : null,
           div(
             { class: "ai-chat-message-content" },
             MarkdownEditor({
               content: van.state(
-                message.content || (this.isSending.val && message.role === "assistant" ? "Thinking..." : ""),
+                message.content ||
+                  (this.isSending.val && message.role === "assistant" ? "Working on your answer" : ""),
               ),
               readOnly: true,
             }),
@@ -218,26 +274,27 @@ export class AIChatView extends View {
   private renderToolActivities(activities: ToolActivity[]): HTMLElement {
     return ul(
       { class: "ai-chat-tool-list" },
-      ...activities.map(({ toolName, activityText }) =>
-        li({ class: "ai-chat-tool-entry" }, code(toolName), span(activityText)),
+      ...activities.map(({ displayName, activityText }) =>
+        li({ class: "ai-chat-tool-entry" }, strong(`${displayName}:`), span(activityText)),
       ),
     );
   }
 
   private openMessageMenu(event: MouseEvent, index: number, message: ChatViewMessage): void {
-    if (event.target instanceof Element && event.target.closest("a, button, summary")) return;
+    if (event.target instanceof Element && event.target.closest("a, button, summary, .ai-chat-tool-count"))
+      return;
     event.stopPropagation();
     const items = [
-      { label: "Copy", action: () => void this.copyMessage(index, false) },
-      { label: "Copy Markdown", action: () => void this.copyMessage(index, true) },
-      { label: "Select", action: () => this.selectMessage(index) },
-      { label: "Use as prompt", action: () => this.useMessageAsPrompt(index) },
+      { label: "Copy Message Text", action: () => void this.copyMessage(index, false) },
+      { label: "Copy Original Text", action: () => void this.copyMessage(index, true) },
+      { label: "Select Message", action: () => this.selectMessage(index) },
+      { label: "Use as Your Question", action: () => this.useMessageAsPrompt(index) },
     ];
     if (message.role === "user" && this.canResendUserMessage(index)) {
-      items.push({ label: "Resend message", action: () => this.resendUserMessage(index) });
+      items.push({ label: "Resend Message", action: () => this.resendUserMessage(index) });
     }
     if (message.role === "assistant" && this.canRegenerateResponse(index)) {
-      items.push({ label: "Regenerate response", action: () => this.regenerateResponse(index) });
+      items.push({ label: "Try Again", action: () => this.regenerateResponse(index) });
     }
     menu(event, items);
   }
@@ -250,17 +307,17 @@ export class AIChatView extends View {
       ? (message.content ?? "")
       : content?.innerText?.trim() || content?.textContent?.trim() || message.content || "";
     if (!navigator.clipboard?.writeText) {
-      this.error.val = "Clipboard access is unavailable in this browser.";
-      this.status.val = "Copy failed";
+      this.error.val = "You can select and copy the message instead";
+      this.status.val = "Could not copy the message";
       return;
     }
     try {
       await navigator.clipboard.writeText(text);
       this.error.val = "";
-      this.status.val = markdown ? "Markdown copied to clipboard." : "Message copied to clipboard.";
-    } catch (error) {
-      this.error.val = `Could not copy this message: ${error instanceof Error ? error.message : String(error)}`;
-      this.status.val = "Copy failed";
+      this.status.val = markdown ? "Original text copied" : "Message text copied";
+    } catch {
+      this.error.val = "Select the message text and copy it instead";
+      this.status.val = "Could not copy the message";
     }
   }
 
@@ -272,14 +329,14 @@ export class AIChatView extends View {
     range.selectNodeContents(content);
     selection.removeAllRanges();
     selection.addRange(range);
-    this.status.val = "Message text selected.";
+    this.status.val = "Message text selected";
   }
 
   private useMessageAsPrompt(index: number): void {
     const message = this.messages.val[index];
     if (!message) return;
     this.draft.val = message.content ?? "";
-    this.status.val = "Message copied to the composer.";
+    this.status.val = "Message added to the text box";
     this.focusInput();
   }
 
@@ -341,14 +398,14 @@ export class AIChatView extends View {
     if (!content || this.isSending.val) return;
 
     if (!this.plugin.settings.aiApiKey.val) {
-      this.error.val = "Set an AI API key before sending a message.";
-      this.status.val = "AI setup required";
-      this.plugin.app.commandPalette.open({ topCategory: AICategoryID });
+      this.error.val = "Add your assistant access key before sending a message";
+      this.status.val = "Add your assistant access key to start";
+      this.plugin.app.settingsUI.openPage(AISettingsID);
       return;
     }
 
     this.error.val = "";
-    this.status.val = "Thinking...";
+    this.status.val = "Working on your answer";
     this.isSending.val = true;
     this.plugin.chat.apiKey = this.plugin.settings.aiApiKey.val;
     this.plugin.chat.endpoint = this.plugin.settings.aiEndpoint.val;
@@ -387,14 +444,14 @@ export class AIChatView extends View {
           max_completion_tokens: this.plugin.getMaxCompletionTokens(),
           stream: true,
           signal: controller.signal,
-          onToolActivity: (activityText, toolName) => {
+          onToolActivity: (activityText, toolName, displayName) => {
             if (generation !== this.requestGeneration) return;
             const nextMessages = [...this.messages.val];
             const current = nextMessages[assistantIndex];
             if (!current || current.role !== "assistant") return;
             nextMessages[assistantIndex] = {
               ...current,
-              toolActivities: [...(current.toolActivities ?? []), { toolName, activityText }],
+              toolActivities: [...(current.toolActivities ?? []), { toolName, displayName, activityText }],
             };
             this.messages.val = nextMessages;
             this.scrollToBottom();
@@ -427,7 +484,7 @@ export class AIChatView extends View {
       ) {
         nextMessages[assistantIndex] = { ...current, content: response.content };
       } else if (!current.content) {
-        nextMessages[assistantIndex] = { ...current, content: "No text response was returned." };
+        nextMessages[assistantIndex] = { ...current, content: "Ask again to get a written response" };
       }
       this.messages.val = nextMessages;
       this.status.val = "Ready";
@@ -441,7 +498,7 @@ export class AIChatView extends View {
         this.status.val = "Response stopped";
       } else {
         this.error.val = message;
-        this.status.val = "Request failed";
+        this.status.val = "Try again after checking your connection";
         this.plugin.app.console.error("[AI Chat] Request failed", message);
         globalThis.console.error("[AI Chat] Request failed:", message);
       }
@@ -452,8 +509,8 @@ export class AIChatView extends View {
         nextMessages[assistantIndex] = {
           ...current,
           content: aborted
-            ? responseText || "Response stopped."
-            : [responseText, `Request failed: ${message}`].filter(Boolean).join("\n\n"),
+            ? responseText || "Response stopped"
+            : [responseText, message].filter(Boolean).join("\n\n"),
         };
         this.messages.val = nextMessages;
       }
@@ -475,7 +532,7 @@ export class AIChatView extends View {
     const nextMessages = [...this.messages.val];
     const lastMessage = nextMessages.at(-1);
     if (lastMessage?.role === "assistant" && !lastMessage.content) {
-      nextMessages[nextMessages.length - 1] = { ...lastMessage, content: "Response stopped." };
+      nextMessages[nextMessages.length - 1] = { ...lastMessage, content: "Response stopped" };
       this.messages.val = nextMessages;
     }
   }
@@ -508,8 +565,8 @@ export class AIChatView extends View {
       content: this.draft,
       readOnly: this.isSending,
       extensions: [
-        placeholder("Ask a question about Scripture."),
-        EditorView.contentAttributes.of({ "aria-label": "Message the Bible study assistant" }),
+        placeholder("Ask a question about Scripture"),
+        EditorView.contentAttributes.of({ "aria-label": "Your Message" }),
         Prec.highest(keymap.of([{ key: "Shift-Enter", run: () => (void this.sendMessage(), true) }])),
       ],
     });

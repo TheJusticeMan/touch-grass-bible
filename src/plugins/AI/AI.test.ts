@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToolsAPI } from "../../core/ToolsAPI";
 import type TouchGrassBibleApp from "../../main";
 import { AICategoryID } from "../categoryIDs";
-import AIPlugin from "./AI";
+import AIPlugin, { AISettingsID } from "./AI";
 
 type AICommandPaletteRegistration = {
   id: string;
@@ -137,25 +137,28 @@ describe("AI settings page", () => {
     const plugin = new AIPlugin(app, aiManifest);
     await plugin.onload();
 
-    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    const page = rootSettingPages.val.find(candidate => candidate.label === "Assistant");
     expect(page).toBeDefined();
     const items = pageItems(page!);
-    const apiKey = setting(items, "OpenAI-compatible API key");
-    const endpoint = setting(items, "Chat endpoint");
-    const model = setting(items, "Chat model");
-    const maxTokens = setting(items, "Maximum response tokens");
-    const maxToolRounds = setting(items, "Maximum tool rounds");
-    const trustAll = setting(items, "Trust all registered AI tools");
+    const apiKey = setting(items, "Assistant Access Key");
+    const endpoint = setting(items, "Service Address");
+    const model = setting(items, "Assistant Model");
+    const maxTokens = setting(items, "Response Length Limit");
+    const maxToolRounds = setting(items, "Response Cycles");
+    const trustAll = setting(items, "Allow Actions Without Asking");
     expect(apiKey.type).toBe("string");
     expect(endpoint.type).toBe("string");
+    expect(endpoint.description).toContain("complete web link");
+    expect(endpoint.description).toContain("part after the site name");
     expect(model.type).toBe("select");
     expect(maxTokens.type).toBe("number");
     expect(maxToolRounds.type).toBe("number");
+    expect(maxToolRounds.description).toContain("batches of requested actions");
     expect(model.type === "select" && model.options.some(option => option.value === "gpt-6-luna")).toBe(true);
     expect(trustAll.type).toBe("boolean");
-    expect(
-      items.some(item => item.kind === "action" && item.label === "Manage individually trusted AI tools"),
-    ).toBe(true);
+    expect(trustAll.description).toContain("every built-in");
+    expect(trustAll.description).toContain("add-on option");
+    expect(items.some(item => item.kind === "action" && item.label === "Choose Allowed Actions")).toBe(true);
 
     const settingsCategory = new SettingPagePaletteCategory(makeState(), van.state(page!));
     const renderControl = (entry: SettingsEntry) =>
@@ -208,27 +211,49 @@ describe("AI settings page", () => {
     await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
     expect(vi.mocked(globalThis.fetch).mock.calls[0][0]).toBe("http://localhost:1234/v1/messages/models");
 
+    const actionSummary = 'Selecting passages for "What does the text say?" from 3 options';
     const authorizeToolCall = (
       plugin as unknown as {
-        authorizeToolCall: (name: string, args: Record<string, unknown>) => Promise<boolean>;
+        authorizeToolCall: (name: string, displayName: string, activityText: string) => Promise<boolean>;
       }
     ).authorizeToolCall.bind(plugin);
-    await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(true);
+    await expect(
+      authorizeToolCall("ai:sift_verses_with_llm", "Select Relevant Passages", actionSummary),
+    ).resolves.toBe(true);
     expect(confirm).not.toHaveBeenCalled();
 
     trustAllControl.click();
     await vi.waitFor(() => expect(plugin.settings.aiTrustAllTools.val).toBe(false));
-    await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(false);
+    await expect(
+      authorizeToolCall("ai:sift_verses_with_llm", "Select Relevant Passages", actionSummary),
+    ).resolves.toBe(false);
     expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm.mock.calls[0][0]).toContain("Select Relevant Passages");
+    expect(confirm.mock.calls[0][0]).toContain(actionSummary);
 
-    vi.mocked(app.commandPalette.prompt).mockResolvedValueOnce("ai:sift_verses_with_llm");
+    vi.mocked(app.commandPalette.prompt).mockResolvedValueOnce("1");
     const manageTrustedTools = items.find(
-      item => item.kind === "action" && item.label === "Manage individually trusted AI tools",
+      item => item.kind === "action" && item.label === "Choose Allowed Actions",
     );
     if (manageTrustedTools?.kind === "action") manageTrustedTools.click();
     await vi.waitFor(() => expect(plugin.settings.aiTrustedTools.val).toEqual(["ai:sift_verses_with_llm"]));
-    await expect(authorizeToolCall("ai:sift_verses_with_llm", {})).resolves.toBe(true);
+    expect(app.commandPalette.prompt).toHaveBeenCalledWith(
+      expect.stringContaining("Select Relevant Passages"),
+    );
+    expect(app.commandPalette.prompt).toHaveBeenCalledWith(
+      expect.not.stringContaining("sift_verses_with_llm"),
+    );
+    await expect(
+      authorizeToolCall("ai:sift_verses_with_llm", "Select Relevant Passages", actionSummary),
+    ).resolves.toBe(true);
     expect(confirm).toHaveBeenCalledOnce();
+
+    vi.mocked(app.commandPalette.prompt).mockResolvedValueOnce(null);
+    if (manageTrustedTools?.kind === "action") manageTrustedTools.click();
+    await vi.waitFor(() => expect(app.commandPalette.prompt).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(app.commandPalette.prompt).mock.calls[1][0]).toContain(
+      "Select Relevant Passages (Currently Allowed)",
+    );
   });
 
   it("keeps an existing custom model selectable and accepts a new custom model", async () => {
@@ -238,21 +263,21 @@ describe("AI settings page", () => {
     const plugin = new AIPlugin(app, aiManifest);
     await plugin.onload();
 
-    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    const page = rootSettingPages.val.find(candidate => candidate.label === "Assistant");
     expect(page).toBeDefined();
     const items = pageItems(page!);
-    const model = setting(items, "Chat model");
+    const model = setting(items, "Assistant Model");
     expect(model.type).toBe("select");
     expect(
       model.type === "select" && model.options.some(option => option.value === "local-instruct-model"),
     ).toBe(true);
 
     const customModelAction = items.find(
-      item => item.kind === "action" && item.label === "Enter custom model name",
+      item => item.kind === "action" && item.label === "Enter Another Model",
     );
     if (customModelAction?.kind === "action") customModelAction.click();
     await vi.waitFor(() => expect(plugin.settings.aiModel.val).toBe("provider-specific-model"));
-    const updatedModel = setting(pageItems(page!), "Chat model");
+    const updatedModel = setting(pageItems(page!), "Assistant Model");
     expect(
       updatedModel.type === "select" &&
         updatedModel.options.some(option => option.value === "provider-specific-model"),
@@ -277,11 +302,11 @@ describe("AI settings page", () => {
 
     const plugin = new AIPlugin(app, aiManifest);
     await plugin.onload();
-    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    const page = rootSettingPages.val.find(candidate => candidate.label === "Assistant");
     expect(page).toBeDefined();
 
     await vi.waitFor(() => {
-      const model = setting(pageItems(page!), "Chat model");
+      const model = setting(pageItems(page!), "Assistant Model");
       expect(model.type === "select" && model.options.some(option => option.value === "provider-model")).toBe(
         true,
       );
@@ -295,7 +320,7 @@ describe("AI settings page", () => {
         Authorization: "Bearer test-api-key",
       },
     });
-    const model = setting(pageItems(page!), "Chat model");
+    const model = setting(pageItems(page!), "Assistant Model");
     expect(
       model.type === "select" && model.options.some(option => option.value === "existing-custom-model"),
     ).toBe(true);
@@ -324,14 +349,14 @@ describe("AI settings page", () => {
 
     const plugin = new AIPlugin(app, aiManifest);
     await plugin.onload();
-    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    const page = rootSettingPages.val.find(candidate => candidate.label === "Assistant");
     expect(page).toBeDefined();
 
     await vi.waitFor(() => {
       const refresh = pageItems(page!).find(
-        item => item.kind === "action" && item.label === "Refresh available models",
+        item => item.kind === "action" && item.label === "Refresh Available Models",
       );
-      expect(refresh?.description).toContain("HTTP 403");
+      expect(refresh?.description).toContain("Could not load choices");
       expect(refresh?.description).not.toContain(apiKey);
     });
   });
@@ -341,14 +366,16 @@ describe("AI settings page", () => {
     const plugin = new AIPlugin(app, aiManifest);
     await plugin.onload();
 
-    const page = rootSettingPages.val.find(candidate => candidate.label === "AI");
+    const page = rootSettingPages.val.find(candidate => candidate.label === "Assistant");
     expect(page).toBeDefined();
     const items = pageItems(page!);
-    setting(items, "Chat endpoint").value.val = "javascript:alert(1)";
+    setting(items, "Service Address").value.val = "javascript:alert(1)";
 
     await vi.waitFor(() => {
       expect(
-        pageItems(page!).some(item => item.kind === "action" && item.label === "AI settings need attention"),
+        pageItems(page!).some(
+          item => item.kind === "action" && item.label === "Assistant Settings Need Attention",
+        ),
       ).toBe(true);
     });
     expect(plugin.settings.aiEndpoint.val).toBe("https://api.openai.com/v1/chat/completions");
@@ -369,10 +396,10 @@ describe("AI settings page", () => {
     expect(registration).toBeDefined();
     const state = makeState();
     const palette = registration!.cfn({ id: AICategoryID, state });
-    const openSettings = palette.extras.val.find(item => item.title === "Open AI settings");
+    const openSettings = palette.extras.val.find(item => item.title === "Assistant Settings");
     expect(openSettings).toBeDefined();
     openSettings?.click?.();
-    expect(app.settingsUI.openPage).toHaveBeenCalledWith("ai");
+    expect(app.settingsUI.openPage).toHaveBeenCalledWith(AISettingsID);
     expect(palette.extras.val.some(item => item.title === "Set AI model")).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import {
+  getToolDisplayName,
   ToolCall,
   ToolCallDelta,
   ToolDefinition,
@@ -37,7 +38,7 @@ export type ChatRequestOptions = {
   /** Restricts this request to a named subset of registered tools. */
   allowedToolNames?: readonly string[];
   /** Reports a tool's user-facing activity label while it is being called. */
-  onToolActivity?: (activityText: string, toolName: string) => void;
+  onToolActivity?: (activityText: string, toolName: string, displayName: string) => void;
   signal?: AbortSignal;
 };
 
@@ -360,7 +361,7 @@ export class RequestHandler {
       }
       validateToolArguments(tool.definition.function.parameters, args);
       const activityText = tool.getActivityText(args).trim().replace(/\s+/g, " ").slice(0, 160);
-      if (activityText) onToolActivity?.(activityText, name);
+      if (activityText) onToolActivity?.(activityText, name, getToolDisplayName(tool));
       if (!this.authorizeToolCall) {
         return this.toolResult(toolCallId, name, {
           error: `Tool execution blocked: no authorization callback is configured for ${name}.`,

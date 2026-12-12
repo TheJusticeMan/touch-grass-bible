@@ -3,8 +3,9 @@ import { Plugin } from "@touch-grass-bible";
 
 export const manifest = {
   id: "touch-grass-bible-mcp",
-  name: "Touch Grass Bible MCP",
-  description: "Expose local Bible lookup and search tools over MCP Streamable HTTP.",
+  name: "Model Context Protocol Connection",
+  description:
+    "Connect an AI assistant that supports Model Context Protocol (MCP) to Touch Grass Bible study tools; desktop app only",
   version: "1.0.0",
   requiredPlatform: "electron",
 };
@@ -22,8 +23,9 @@ export default class TouchGrassBibleMcpPlugin extends Plugin {
     this.connection = await platform.mcpServer.start();
     const command = {
       id: MCP_COMMAND_ID,
-      name: "Copy Touch Grass Bible MCP connection",
-      description: "Copy the local MCP endpoint and bearer token for an MCP client.",
+      name: "Copy MCP Connection Details",
+      description:
+        "Copy the local address and private access code for an AI assistant that supports Model Context Protocol (MCP)",
       icon: MCP_ICON,
       callback: async () => {
         const configuration = JSON.stringify(
@@ -38,7 +40,10 @@ export default class TouchGrassBibleMcpPlugin extends Plugin {
           await navigator.clipboard.writeText(configuration);
           this.app.console.log("MCP connection details copied to the clipboard.");
         } catch {
-          window.prompt("Copy these MCP connection details into your client:", configuration);
+          window.prompt(
+            "Paste these details into an AI assistant that supports Model Context Protocol (MCP). Keep the private access code secret",
+            configuration,
+          );
         }
       },
     };

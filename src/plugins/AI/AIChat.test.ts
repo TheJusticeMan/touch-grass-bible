@@ -79,6 +79,7 @@ describe("RequestHandler", () => {
   it("executes tool calls and submits their results in the next completion", async () => {
     const tools = new ToolsAPI();
     tools.registerTool({
+      displayName: "Read a Verse",
       definition: {
         function: {
           name: "lookup_verse",
@@ -152,7 +153,7 @@ describe("RequestHandler", () => {
       },
     ]);
     expect(authorizeToolCall).toHaveBeenCalledWith(expect.anything(), { reference: "John 3:16" });
-    expect(onToolActivity).toHaveBeenCalledWith("Looking up John 3:16", "lookup_verse");
+    expect(onToolActivity).toHaveBeenCalledWith("Looking up John 3:16", "lookup_verse", "Read a Verse");
   });
 
   it("supports more than eight sequential tool rounds by default", async () => {

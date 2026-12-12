@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { App } from "./App";
 import { SettingsCategoryID, SettingsPageCategoryID, SettingsUI } from "./SettingPage";
 
+const AISettingsID = "study-assistant";
+
 function makeSettingsUI() {
   const commandPalette = {
     open: vi.fn(),
@@ -26,11 +28,11 @@ describe("SettingsUI", () => {
       expect.objectContaining({ id: SettingsPageCategoryID, hidden: true }),
     );
 
-    const id = settingsUI.registerPage({ id: "ai", label: "AI", items: [] }, "ai");
-    expect(id).toBe("ai");
-    expect(settingsUI.pages.val).toMatchObject([{ id: "ai", label: "AI" }]);
-    expect(settingsUI.openPage("ai")).toBe(true);
-    expect(settingsUI.currentPage.val.id).toBe("ai");
+    const id = settingsUI.registerPage({ id: AISettingsID, label: "AI", items: [] }, "ai");
+    expect(id).toBe(AISettingsID);
+    expect(settingsUI.pages.val).toMatchObject([{ id: AISettingsID, label: "AI" }]);
+    expect(settingsUI.openPage(AISettingsID)).toBe(true);
+    expect(settingsUI.currentPage.val.id).toBe(AISettingsID);
     expect(commandPalette.open).toHaveBeenCalledWith({ topCategory: SettingsPageCategoryID });
   });
 
@@ -41,7 +43,7 @@ describe("SettingsUI", () => {
     expect(settingsUI.openPage(id)).toBe(true);
     expect(settingsUI.unregisterPage(id)).toBe(true);
     expect(settingsUI.pages.val).toEqual([]);
-    expect(settingsUI.currentPage.val.label).toBe("Hello");
+    expect(settingsUI.currentPage.val.label).toBe("Choose a Setting");
     expect(settingsUI.unregisterPage(id)).toBe(false);
   });
 

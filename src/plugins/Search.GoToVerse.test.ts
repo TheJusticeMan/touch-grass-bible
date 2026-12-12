@@ -50,7 +50,7 @@ describe("GoToVerseCategory", () => {
   test("describes reference entry and displays its placeholder hint", () => {
     const category = new GoToVerseCategory(makeState(""), makePlugin());
 
-    expect(category.description.val).toBe("Navigate by reference or browse books and chapters");
+    expect(category.description.val).toBe("Jump to a reference or browse books and chapters");
     expect(category.searchPlaceholder).toBe("Type a reference (e.g. John 3:16)");
   });
 });

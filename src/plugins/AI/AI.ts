@@ -10,6 +10,7 @@ import {
   van,
 } from "@touchgrass/framework";
 import Plugin from "../../core/Plugin";
+import { getToolDisplayName } from "../../core/ToolsAPI";
 import { VerseRef, VerseRefRange } from "../../models/VerseRef";
 import KnowledgeBasePlugin from "../KnowledgeBase";
 import TSK from "../TSK";
@@ -191,6 +192,9 @@ function parseAvailableModels(payload: unknown): DropdownOption[] {
   return Array.from(models.values());
 }
 
+export const AIPluginID = "ai";
+export const AISettingsID = "ai-settings";
+
 /**
  * Coordinates AI chat, tool permissions, study generation, and semantic search.
  *
@@ -224,7 +228,11 @@ export default class AIPlugin extends Plugin {
   private pendingEndpointRollback = false;
   chat = new RequestHandler(this.app.toolsAPI, {
     authorizeToolCall: (tool, args) =>
-      this.authorizeToolCall(this.app.toolsAPI.getToolIdentifier(tool), args),
+      this.authorizeToolCall(
+        this.app.toolsAPI.getToolIdentifier(tool),
+        getToolDisplayName(tool),
+        tool.getActivityText(args),
+      ),
   });
   private embeddingSearchDB = new AIEmbeddingSearchDB(code =>
     this.app.translationManager.ensureLoaded(code ?? this.app.translationState.val),
@@ -290,95 +298,98 @@ export default class AIPlugin extends Plugin {
 
   private registerAISettingsPage(): void {
     this.registerSettingPage({
-      id: "ai",
-      label: "AI",
-      description: "Configure the AI provider, model, and tool permissions.",
+      id: AISettingsID,
+      label: "Assistant",
+      description: "Choose how it responds and what it can do",
       items: van.derive((): SettingsEntry[] => {
-        const trustedTools = this.settings.aiTrustedTools.val;
         const currentModel = this.settings.aiModel.val;
         const availableModels = this.availableModels.val;
         const modelOptions = [...(availableModels.length > 0 ? availableModels : AI_MODEL_PRESETS)];
         const modelsLoading = this.modelsLoading.val;
         const modelsError = this.modelsError.val;
         if (!modelOptions.some(option => option.value === currentModel)) {
-          modelOptions.unshift({ label: `${currentModel} (current custom model)`, value: currentModel });
+          modelOptions.unshift({ label: `${currentModel} (Current Custom Model)`, value: currentModel });
         }
         const error = this.settingsError.val;
         return [
           {
             kind: "setting",
-            label: "OpenAI-compatible API key",
-            description: "Saved with this plugin's local settings and used for AI requests.",
+            label: "Assistant Access Key",
+            description: "Keeps you connected to your chosen service",
             type: "string",
             value: this.settings.aiApiKey,
           },
           {
             kind: "setting",
-            label: "Chat endpoint",
-            description: "Full HTTP or HTTPS chat-completions URL.",
+            label: "Service Address",
+            description:
+              "Paste the complete web link, including the part after the site name; a home-page link alone will not work",
             type: "string",
             value: this.settings.aiEndpoint,
             validate: setting => setting.value.val.startsWith("http"),
           },
           {
             kind: "setting",
-            label: "Chat model",
-            description: "Choose a model preset supported by your provider.",
+            label: "Assistant Model",
+            description: "Choose an option supported by your service",
             type: "select",
             value: this.settings.aiModel,
             options: modelOptions,
           },
           {
             kind: "setting",
-            label: "Maximum response tokens",
-            description: "Maximum completion tokens per AI request. Set to 0 for no limit.",
+            label: "Response Length Limit",
+            description: "Enter 0 for no limit",
             type: "number",
             value: this.settings.aiMaxTokens,
           },
           {
             kind: "setting",
-            label: "Maximum tool rounds",
-            description: "Maximum tool-call rounds per request. Set to 0 for no limit.",
+            label: "Response Cycles",
+            description:
+              "Controls how many batches of requested actions can run for one answer; set 0 for no limit",
             type: "number",
             value: this.settings.aiMaxToolRounds,
           },
           {
             kind: "action",
-            label: modelsLoading ? "Loading available models..." : "Refresh available models",
+            label: "Refresh Available Models",
             description:
               modelsError ||
-              (availableModels.length > 0
-                ? `Loaded ${availableModels.length} model(s) from the provider.`
-                : "Fetch models from the configured provider model-list endpoint."),
+              (modelsLoading
+                ? "Finding choices from your service"
+                : availableModels.length > 0
+                  ? `${availableModels.length} choices found`
+                  : "Find choices from your service"),
             click: () => {
               if (!modelsLoading) void this.refreshAvailableModels();
             },
           },
           {
             kind: "action",
-            label: "Enter custom model name",
-            description: "Use a custom or local model ID not listed in the dropdown.",
+            label: "Enter Another Model",
+            description: "Use a name that is not listed above",
             click: () => void this.promptForCustomModel(),
           },
           {
             kind: "setting",
-            label: "Trust all registered AI tools",
-            description: "When enabled, tool calls run without per-call approval, including plugin tools.",
+            label: "Allow Actions Without Asking",
+            description: "Applies to every built-in and add-on option, not just your individual choices",
             type: "boolean",
             value: this.settings.aiTrustAllTools,
           },
           {
             kind: "action",
-            label: "Manage individually trusted AI tools",
-            description: `Preapproved tools: ${trustedTools.join(", ") || "none"}`,
+            label: "Choose Allowed Actions",
+            description: "Review the choices that can run without asking",
             click: () => void this.manageTrustedTools(),
           },
           ...(error
             ? [
                 {
                   kind: "action" as const,
-                  label: "AI settings need attention",
-                  description: error,
+                  label: "Assistant Settings Need Attention",
+                  description: "Review your connection details and model choice",
                   click: () => {},
                 },
               ]
@@ -393,10 +404,10 @@ export default class AIPlugin extends Plugin {
       let endpoint: string;
       try {
         endpoint = validateChatEndpoint(this.settings.aiEndpoint.val);
-      } catch (error) {
+      } catch {
         this.lastModelFetchConfig = "";
         this.cancelModelRequest();
-        this.settingsError.val = error instanceof Error ? error.message : String(error);
+        this.settingsError.val = "Check your assistant settings and try again";
         if (this.settings.aiEndpoint.val !== this.lastValidEndpoint) {
           this.pendingEndpointRollback = true;
           this.settings.aiEndpoint.val = this.lastValidEndpoint;
@@ -418,7 +429,7 @@ export default class AIPlugin extends Plugin {
 
       const model = this.settings.aiModel.val.trim();
       if (!model) {
-        this.settingsError.val = "The model name cannot be empty.";
+        this.settingsError.val = "Choose a model to continue";
         return;
       }
 
@@ -467,7 +478,7 @@ export default class AIPlugin extends Plugin {
       this.availableModels.val = models;
     } catch (error) {
       if (requestId !== this.modelRequestId || controller.signal.aborted) return;
-      this.modelsError.val = error instanceof Error ? error.message : String(error);
+      this.modelsError.val = "Could not load choices. Check your settings and try again";
       this.console.warn("Failed to load AI models:", error);
     } finally {
       if (requestId === this.modelRequestId) {
@@ -478,32 +489,52 @@ export default class AIPlugin extends Plugin {
   }
 
   private async promptForCustomModel(): Promise<void> {
-    const value = await this.app.commandPalette.prompt("Enter a custom AI model identifier:");
+    const value = await this.app.commandPalette.prompt("Enter a model name");
     if (value === null) return;
 
     try {
       await this.setModel(value);
       this.settingsError.val = "";
-    } catch (error) {
-      this.settingsError.val = error instanceof Error ? error.message : String(error);
+    } catch {
+      this.settingsError.val = "Check your assistant settings and try again";
     }
   }
 
   private async manageTrustedTools(): Promise<void> {
-    const availableTools = this.app.toolsAPI
-      .getTools()
-      .map(tool => this.app.toolsAPI.getToolIdentifier(tool));
-    const value = await this.app.commandPalette.prompt(
-      `Currently trusted: ${this.settings.aiTrustedTools.val.join(", ") || "none"}. Enter comma-separated tool names to preapprove. Available tools: ${availableTools.join(", ") || "none"}. Leave blank to clear.`,
+    const tools = this.app.toolsAPI.getTools().map(tool => ({
+      name: this.app.toolsAPI.getToolIdentifier(tool),
+      label: getToolDisplayName(tool),
+    }));
+    if (tools.length === 0) {
+      this.settingsError.val = "No assistant actions are available to choose";
+      return;
+    }
+
+    const trusted = new Set(this.settings.aiTrustedTools.val);
+    const choices = tools.map(
+      (tool, index) => `${index + 1}. ${tool.label}${trusted.has(tool.name) ? " (Currently Allowed)" : ""}`,
     );
+    const promptText = [
+      "Choose which assistant actions can run without a separate confirmation. Enter their numbers, separated by commas. Leave blank to remove individual permissions.",
+      "If Allow Actions Without Asking is enabled, it overrides this list.",
+      "",
+      ...choices,
+    ].join(String.fromCharCode(10));
+    const value = await this.app.commandPalette.prompt(promptText);
     if (value === null) return;
 
-    try {
-      await this.setTrustedTools(value);
-      this.settingsError.val = "";
-    } catch (error) {
-      this.settingsError.val = error instanceof Error ? error.message : String(error);
+    const selectedIndices = value
+      .split(",")
+      .map(entry => entry.trim())
+      .filter(Boolean)
+      .map(entry => Number(entry) - 1);
+    if (selectedIndices.some(index => !Number.isInteger(index) || index < 0 || index >= tools.length)) {
+      this.settingsError.val = "Choose numbers from the list, separated by commas";
+      return;
     }
+
+    this.settings.aiTrustedTools.val = Array.from(new Set(selectedIndices.map(index => tools[index].name)));
+    this.settingsError.val = "";
   }
 
   openStudyView(): void {
@@ -638,6 +669,7 @@ export default class AIPlugin extends Plugin {
 
   private registerSiftVersesWithLLMTool(): void {
     this.addAPIcommand<SiftVersesWithLLMToolArgs, SiftVersesWithLLMToolResult>({
+      displayName: "Select Relevant Passages",
       definition: {
         function: {
           name: "sift_verses_with_llm",
@@ -688,7 +720,8 @@ export default class AIPlugin extends Plugin {
           },
         },
       },
-      getActivityText: args => `Reranking ${args.candidates.length} candidate verses`,
+      getActivityText: args =>
+        `Selecting passages for "${args.question}" from ${args.candidates.length} options`,
       execute: async ({ question, candidates, maxVerses = 8 }) => {
         if (!question || !Array.isArray(candidates)) {
           return { primaryVerses: [] };
@@ -911,13 +944,24 @@ export default class AIPlugin extends Plugin {
     }
   }
 
-  private async authorizeToolCall(name: string, args: Record<string, unknown>): Promise<boolean> {
+  private async authorizeToolCall(name: string, displayName: string, activityText: string): Promise<boolean> {
     if (this.settings.aiTrustAllTools.val || this.settings.aiTrustedTools.val.includes(name)) return true;
 
-    const serialized = JSON.stringify(args);
-    const preview = serialized.length > 500 ? `${serialized.slice(0, 497)}...` : serialized;
+    const actionName = displayName.trim().slice(0, 100) || "Assistant action";
+    const actionDetails =
+      activityText
+        .trim()
+        .replaceAll(String.fromCharCode(10), " ")
+        .replaceAll(String.fromCharCode(13), " ")
+        .slice(0, 160) || "Details are unavailable";
     return this.app.commandPalette.confirm(
-      `Allow the AI to run "${name}" once?\nArguments: ${preview}\n\nUse AI settings: "Manage individually trusted AI tools" to skip future confirmations for a tool.`,
+      [
+        "Review this assistant action",
+        actionName,
+        actionDetails,
+        "",
+        "Allow it once? You can change individual permissions in Assistant Settings.",
+      ].join(String.fromCharCode(10)),
     );
   }
 }
@@ -946,25 +990,25 @@ class AICommandPalette extends CommandCategory<string> {
     state: stateMapping<CommandPaletteState>,
     public plugin: AIPlugin,
   ) {
-    super(state, "AI Bible Assistant", "Ask the AI assistant questions about Bible verses and theology.");
+    super(state, "Study Assistant", "Ask questions about passages, context, and theology");
     this.extras = van.derive(() => {
       const items: CommandItem[] = [];
 
       items.push({
-        title: "Open AI settings",
-        description: "Configure the API key, endpoint, model, and tool permissions.",
-        click: () => (this.plugin.app.settingsUI.openPage("ai"), false),
+        title: "Assistant Settings",
+        description: "Choose response style and available actions",
+        click: () => (this.plugin.app.settingsUI.openPage(AISettingsID), false),
       });
 
       items.push({
-        title: "Open semantic embedding search",
-        description: "Search semantically similar verses using precomputed embeddings + Orama",
+        title: "Search by Meaning",
+        description: "Explore passages related to a question, theme, or idea",
         click: () => (this.updateViewState({ topCategory: AIEmbeddingSearchCategoryID }), false),
       });
 
       items.push({
-        title: "Open AI chat",
-        description: "Start a multi-turn Scripture study chat with streaming responses and study tools.",
+        title: "Open Study Chat",
+        description: "Ask questions about Scripture and explore the answers together",
         click: () => {
           this.plugin.openAIChatView();
           return true;
@@ -972,8 +1016,8 @@ class AICommandPalette extends CommandCategory<string> {
       });
 
       items.push({
-        title: "Open AI study builder view",
-        description: "Ask a question, gather verses + cross references, and create a Knowledge Base entry.",
+        title: "Create Study Notes",
+        description: "Gather passages and related references around a question",
         click: () => {
           this.plugin.openStudyView();
           return true;
@@ -983,16 +1027,18 @@ class AICommandPalette extends CommandCategory<string> {
       if (this.inFlightResponse.val) {
         const { question, answer, error } = this.inFlightResponse.val;
         items.push({
-          title: error ? "AI error" : "AI: thinking...",
-          description: error ? error : answer || `Working on: ${question}`,
+          title: "Assistant Response",
+          description: error
+            ? "Try again or review your connection settings"
+            : answer || `Working on your question: ${question}`,
         });
       }
 
       if (this.responses.val.length > 0) {
         const latest = this.responses.val[this.responses.val.length - 1];
         items.push({
-          title: "Latest AI response",
-          description: latest.answer || `No content returned for: ${latest.question}`,
+          title: "Latest Assistant Response",
+          description: latest.answer || "Ask another question to continue",
         });
       }
 
@@ -1007,12 +1053,12 @@ class AICommandPalette extends CommandCategory<string> {
 
   renderItem(command: string): CommandItem {
     return {
-      title: `Ask: ${command}`,
-      description: "Send this question to the AI assistant",
+      title: "Ask Assistant",
+      description: "Send your question to continue",
       click: () => {
         const apiKey = this.plugin.settings.aiApiKey.val;
         if (!apiKey) {
-          this.plugin.app.settingsUI.openPage("ai");
+          this.plugin.app.settingsUI.openPage(AISettingsID);
           return false;
         }
         this.plugin.chat.apiKey = apiKey;
@@ -1083,25 +1129,23 @@ class AICommandPalette extends CommandCategory<string> {
 class AIStudyView extends View {
   readonly viewTypeId = AIStudyViewID;
   private question = van.state("");
-  private status = van.state("Type a question, then build a study entry.");
+  private status = van.state("Ask a question to collect useful material for later");
   private isRunning = van.state(false);
   private useLLMSifting = van.state(false);
   private result = van.state<StudyBuildResult | null>(null);
 
   constructor(private plugin: AIPlugin) {
-    super("AI Study Builder", {});
+    super("Study Notes", {});
   }
 
   create(): HTMLElement {
     return div(
       { class: "ai-study-view" },
-      h3("AI Study Builder"),
-      p(
-        "Ask a Bible question. This view finds matching verses, adds cross references, and creates a Knowledge Base entry so you can work through the answer.",
-      ),
+      h3("Gather Passage References"),
+      p("Ask a Bible question to find supporting material and keep it for later"),
       textarea({
         rows: 4,
-        placeholder: "Example: What does the Bible teach about forgiveness and repentance?",
+        placeholder: "Ask about forgiveness and repentance",
         value: () => this.question.val,
         oninput: event => (this.question.val = (event.target as HTMLTextAreaElement).value),
       }),
@@ -1112,7 +1156,7 @@ class AIStudyView extends View {
           checked: () => this.useLLMSifting.val,
           oninput: event => (this.useLLMSifting.val = (event.target as HTMLInputElement).checked),
         }),
-        "Use LLM to sift the best verses (optional)",
+        "Use AI to Select Relevant Passages (Optional)",
       ),
       div(
         { style: "display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;" },
@@ -1121,19 +1165,19 @@ class AIStudyView extends View {
             disabled: () => this.isRunning.val,
             onclick: () => this.runStudyBuild(),
           },
-          () => (this.isRunning.val ? "Building..." : "Build Study Entry"),
+          "Create Study Notes",
         ),
         button(
           {
             onclick: () => this.plugin.openStudyView(),
           },
-          "Open/Focus Study View",
+          "Show Study Notes",
         ),
         button(
           {
             onclick: () => this.plugin.openAIChatView(),
           },
-          "Continue in AI Chat",
+          "Continue in Study Chat",
         ),
       ),
       p(() => this.status.val),
@@ -1171,9 +1215,9 @@ class AIStudyView extends View {
                 {
                   onclick: () => this.plugin.openKnowledgeBaseTopic(result.knowledgeBaseTopicId as number),
                 },
-                `Open Knowledge Base Entry: ${result.knowledgeBaseTopicTitle || "New Topic"}`,
+                "Open Saved Notes",
               )
-            : p("Knowledge Base plugin is not available, so no entry was saved."),
+            : p("The results are ready to review, but saving is unavailable right now"),
         );
       },
     );
@@ -1182,11 +1226,12 @@ class AIStudyView extends View {
   private async runStudyBuild(): Promise<void> {
     const question = this.question.val.trim();
     if (!question) {
-      this.status.val = "Enter a question first.";
+      this.status.val = "Type a question to find relevant material";
       return;
     }
 
     this.isRunning.val = true;
+    this.status.val = "Finding relevant material";
     try {
       const result = await this.plugin.buildStudyEntry(question, {
         useLLMSifting: this.useLLMSifting.val,
@@ -1194,14 +1239,12 @@ class AIStudyView extends View {
       this.result.val = result;
 
       if (result.knowledgeBaseTopicId !== null) {
-        const siftingStatus = result.usedLLMSifting ? " with LLM sifting" : "";
-        this.status.val = `Created Knowledge Base entry${siftingStatus} with ${result.primaryVerses.length + result.crossReferences.length} verses.`;
+        this.status.val = `Collected ${result.primaryVerses.length + result.crossReferences.length} items for later`;
       } else {
-        this.status.val =
-          "Found verses and cross references, but Knowledge Base plugin is not available so nothing was saved.";
+        this.status.val = "The results were found, but saving is unavailable right now";
       }
-    } catch (error) {
-      this.status.val = `Failed to build study entry: ${error instanceof Error ? error.message : String(error)}`;
+    } catch {
+      this.status.val = "Could not save these results. Check your settings and try again";
     } finally {
       this.isRunning.val = false;
     }

@@ -66,7 +66,7 @@ export class VerseScreen extends View<VerseScreenState> {
     public app: TouchGrassBibleApp,
     public verseActions = van.state<IconActionItem[]>([]),
   ) {
-    super("Verse Screen 2", { verse: app.verseState.val, translation: app.translationState.val });
+    super("Bible Reader", { verse: app.verseState.val, translation: app.translationState.val });
     this.state.verse = this.app.commandPalette.useState(this.app.verseState.val);
     this.state.translation = this.app.commandPalette.useState<translation>(this.app.translationState.val);
     van.derive(() => (this.title.val = `${this.state.verse.val.toString()} - ${this.state.translation.val}`));

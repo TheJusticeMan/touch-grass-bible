@@ -2,6 +2,7 @@
 import van from "vanjs-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type AIPlugin from "./AI";
+import { AISettingsID } from "./AI";
 import type { ChatRequestOptions, ChatResponse, StreamCallback } from "./AIChat";
 import { AIChatView } from "./AIChatView";
 
@@ -45,6 +46,7 @@ function makeChatPlugin(
     },
     app: {
       commandPalette: { open: vi.fn() },
+      settingsUI: { openPage: vi.fn() },
       translationState: { val: "KJV" },
       translationManager: { getVerseText: vi.fn(() => "For God so loved the world.") },
       console: { error: vi.fn() },
@@ -139,31 +141,37 @@ describe("AIChatView", () => {
       Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item .menu-title")).map(
         item => item.textContent,
       );
-    expect(menuLabels()).toEqual(["Copy", "Copy Markdown", "Select", "Use as prompt", "Resend message"]);
+    expect(menuLabels()).toEqual([
+      "Copy Message Text",
+      "Copy Original Text",
+      "Select Message",
+      "Use as Your Question",
+      "Resend Message",
+    ]);
     document.body.querySelector<HTMLElement>(".context-menu .menu-item")!.click();
     await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("Explain grace."));
 
     bubble.click();
     Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
-      .find(item => item.querySelector(".menu-title")?.textContent === "Copy Markdown")!
+      .find(item => item.querySelector(".menu-title")?.textContent === "Copy Original Text")!
       .click();
     await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith("Explain **grace**."));
 
     bubble.click();
     Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
-      .find(item => item.querySelector(".menu-title")?.textContent === "Select")!
+      .find(item => item.querySelector(".menu-title")?.textContent === "Select Message")!
       .click();
     expect(window.getSelection()?.toString()).toBe("Explain grace.");
 
     bubble.click();
     Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
-      .find(item => item.querySelector(".menu-title")?.textContent === "Use as prompt")!
+      .find(item => item.querySelector(".menu-title")?.textContent === "Use as Your Question")!
       .click();
     expect(view.draft.val).toBe("Explain **grace**.");
 
     bubble.click();
     Array.from(document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"))
-      .find(item => item.querySelector(".menu-title")?.textContent === "Resend message")!
+      .find(item => item.querySelector(".menu-title")?.textContent === "Resend Message")!
       .click();
     await vi.waitFor(() => expect(view.isSending.val).toBe(false));
     expect(request).toHaveBeenCalledOnce();
@@ -189,7 +197,7 @@ describe("AIChatView", () => {
     view.el.querySelector<HTMLElement>(".ai-chat-message.is-assistant")!.click();
     const regenerate = Array.from(
       document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"),
-    ).find(item => item.querySelector(".menu-title")?.textContent === "Regenerate response");
+    ).find(item => item.querySelector(".menu-title")?.textContent === "Try Again");
     expect(regenerate).toBeDefined();
     regenerate!.click();
 
@@ -243,10 +251,14 @@ describe("AIChatView", () => {
     const request = vi.fn((options: ChatRequestOptions) => {
       requestNumber += 1;
       if (requestNumber === 1) {
-        options.onToolActivity?.("Searching the Bible for love", "bible_search");
-        options.onToolActivity?.("Reading John 3:16", "bible_get_verse");
+        options.onToolActivity?.("Searching the Bible for love", "bible_search", "Search Scripture");
+        options.onToolActivity?.("Reading John 3:16", "bible_get_verse", "Read a Verse");
       } else {
-        options.onToolActivity?.("Searching Nave's topics for love", "bible_search_topics");
+        options.onToolActivity?.(
+          "Finding subjects related to love",
+          "bible_search_topics",
+          "Find Related Subjects",
+        );
       }
       return new Promise<ChatResponse>(resolve => {
         resolveRequests.push(resolve);
@@ -262,7 +274,7 @@ describe("AIChatView", () => {
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
     await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
-    expect(view.status.val).toBe("Thinking...");
+    expect(view.status.val).toBe("Working on your answer");
     const getAssistantToolDetails = (): HTMLDetailsElement[] =>
       Array.from(
         view.el.querySelectorAll<HTMLDetailsElement>(".ai-chat-message.is-assistant .ai-chat-tool-details"),
@@ -272,10 +284,11 @@ describe("AIChatView", () => {
     expect(toolDetails.closest(".ai-chat-message.is-assistant")).not.toBeNull();
     expect(toolDetails.hidden).toBe(false);
     expect(toolDetails.open).toBe(false);
-    expect(toolDetails.querySelector("summary")?.textContent).toBe("Tools called (2)");
+    expect(toolDetails.querySelector("summary")?.textContent).toBe("Reading John 3:16");
+    expect(view.el.querySelector(".ai-chat-tool-count")?.textContent).toBe("2 actions");
     expect(
       Array.from(toolDetails.querySelectorAll(".ai-chat-tool-entry")).map(entry => entry.textContent),
-    ).toEqual(["bible_searchSearching the Bible for love", "bible_get_verseReading John 3:16"]);
+    ).toEqual(["Search Scripture:Searching the Bible for love", "Read a Verse:Reading John 3:16"]);
 
     toolDetails.querySelector("summary")!.click();
     await vi.waitFor(() => expect(getAssistantToolDetails()[0]?.open).toBe(true));
@@ -289,14 +302,17 @@ describe("AIChatView", () => {
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(getAssistantToolDetails()).toHaveLength(2));
-    expect(getAssistantToolDetails()[0].querySelector("summary")?.textContent).toBe("Tools called (2)");
-    expect(getAssistantToolDetails()[1].querySelector("summary")?.textContent).toBe("Tools called (1)");
+    expect(getAssistantToolDetails()[0].querySelector("summary")?.textContent).toBe("Reading John 3:16");
+    expect(getAssistantToolDetails()[1].querySelector("summary")?.textContent).toBe(
+      "Finding subjects related to love",
+    );
+    expect(view.el.querySelectorAll(".ai-chat-tool-count")[1]?.textContent).toBe("1 action");
     expect(JSON.stringify(request.mock.calls[1][0].messages)).not.toContain("toolActivities");
     resolveRequests[1]({ role: "assistant", content: "Here are relevant topics." });
     await vi.waitFor(() => expect(view.isSending.val).toBe(false));
 
     Array.from(view.el.querySelectorAll("button"))
-      .find(button => button.textContent?.includes("Clear chat"))!
+      .find(button => button.textContent?.includes("Clear Chat"))!
       .click();
     await vi.waitFor(() => expect(getAssistantToolDetails()).toHaveLength(0));
   });
@@ -312,8 +328,10 @@ describe("AIChatView", () => {
 
     const insertMenuItem = Array.from(
       document.body.querySelectorAll<HTMLElement>(".context-menu .menu-item"),
-    ).find(item => item.textContent?.includes("Append JOHN 3:16 (KJV)"));
+    ).find(item => item.textContent?.includes("Append "));
     expect(insertMenuItem).toBeDefined();
+    expect(insertMenuItem?.querySelector(".menu-title")?.textContent).toBe("Append JOHN 3:16 (KJV)");
+    expect(view.el.querySelector(".ai-chat-model-name")?.textContent).toBe("test-model");
     insertMenuItem!.click();
 
     expect(view.draft.val).toContain("JOHN 3:16 (KJV)");
@@ -341,14 +359,39 @@ describe("AIChatView", () => {
 
     await vi.waitFor(() => expect(view.isSending.val).toBe(false));
     await vi.waitFor(() =>
-      expect(view.el.querySelector(".ai-chat-error")?.textContent).toContain("401 Unauthorized"),
+      expect(view.el.querySelector(".ai-chat-error")?.textContent).toContain(
+        "Check your assistant access key",
+      ),
     );
-    expect(view.el.querySelector(".ai-chat-message.is-assistant")?.textContent).toContain("Invalid API key");
+    expect(view.el.querySelector(".ai-chat-message.is-assistant")?.textContent).not.toContain(
+      "Invalid API key",
+    );
     expect(plugin.app.console.error).toHaveBeenCalled();
     expect(consoleSpy).toHaveBeenCalled();
   });
 
-  it("suggests checking CSP for fetch network errors", async () => {
+  it.each([
+    ["429 Too Many Requests: rate limit reached", "Wait a moment and try again"],
+    ["404 Not Found: selected model is unavailable", "Check the service address and selected model"],
+  ])("maps provider errors to useful next steps", async (providerError, guidance) => {
+    const request = vi.fn(async () => {
+      throw new Error(providerError);
+    });
+    const view = new AIChatView(makeChatPlugin(request));
+    mountedViews.push(view);
+    document.body.append(view.el);
+
+    view.draft.val = "Explain a passage";
+    view.el
+      .querySelector<HTMLFormElement>(".ai-chat-composer")!
+      .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+
+    await vi.waitFor(() => expect(view.isSending.val).toBe(false));
+    expect(view.error.val).toContain(guidance);
+    expect(view.error.val).not.toContain(providerError);
+  });
+
+  it("suggests checking the connection for fetch errors", async () => {
     const request = vi.fn(async () => {
       throw new TypeError("Failed to fetch");
     });
@@ -362,8 +405,9 @@ describe("AIChatView", () => {
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
     await vi.waitFor(() => expect(view.isSending.val).toBe(false));
-    await vi.waitFor(() => expect(view.error.val).toContain("Content Security Policy"));
-    expect(view.error.val).toContain("Failed to fetch");
+    await vi.waitFor(() => expect(view.error.val).toContain("Check your connection"));
+    expect(view.error.val).not.toContain("Content Security Policy");
+    expect(view.error.val).not.toContain("Failed to fetch");
   });
 
   it("routes an unconfigured user to AI settings instead of sending", async () => {
@@ -378,8 +422,9 @@ describe("AIChatView", () => {
     const form = view.el.querySelector<HTMLFormElement>(".ai-chat-composer")!;
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 
-    expect(plugin.app.commandPalette.open).toHaveBeenCalledOnce();
-    expect(view.error.val).toMatch(/API key/i);
+    expect(plugin.app.settingsUI.openPage).toHaveBeenCalledOnce();
+    expect(plugin.app.settingsUI.openPage).toHaveBeenCalledWith(AISettingsID);
+    expect(view.error.val).toMatch(/access key/i);
     expect(request).not.toHaveBeenCalled();
   });
 });

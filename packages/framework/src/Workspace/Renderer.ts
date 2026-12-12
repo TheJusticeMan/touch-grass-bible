@@ -275,8 +275,8 @@ export class EmptyView extends View {
       { class: "empty-view-container" },
       div(
         { class: "empty-view-panel" },
-        div({ class: "empty-view-title" }, "Add a view"),
-        div({ class: "empty-view-subtitle" }, "Choose a registered view type."),
+        div({ class: "empty-view-title" }, "Choose What to Open"),
+        div({ class: "empty-view-subtitle" }, "Pick a feature to begin"),
         () =>
           div(
             { class: "empty-view-grid" },

@@ -223,13 +223,7 @@ type UnloadedViewState = {
  */
 class UnloadedView extends View<UnloadedViewState> {
   constructor(public viewTypeId: string) {
-    super(
-      `Unloaded View ${viewTypeId
-        .toLowerCase()
-        .replace(/[_-]/g, " ")
-        .replace(/\b\w/g, char => char.toUpperCase())}`,
-      { serializedState: "" },
-    );
+    super("Unavailable Content", { serializedState: "" });
   }
 
   serializeState(): string {
@@ -243,7 +237,7 @@ class UnloadedView extends View<UnloadedViewState> {
   }
 
   create() {
-    return div(`This view type "${this.viewTypeId}" has not been registered.`);
+    return div("This saved item can no longer be opened");
   }
 }
 

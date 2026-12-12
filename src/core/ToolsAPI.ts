@@ -39,6 +39,8 @@ export type ToolDefinition<TArgs extends Record<string, unknown> = Record<string
 };
 
 export type Tool<TArgs extends Record<string, unknown> = Record<string, unknown>, TResult = unknown> = {
+  /** Plain-language title shown when reviewing or tracking an action. */
+  displayName?: string;
   definition: ToolDefinition<TArgs>;
   getActivityText: (args: TArgs) => string;
   execute: ToolCallback<TArgs, TResult>;
@@ -69,6 +71,19 @@ export type ToolResult = {
 };
 
 export type ToolEntry = Tool<Record<string, unknown>, unknown>;
+
+export function getToolDisplayName(tool: ToolEntry): string {
+  const singleLine = (value: string) =>
+    value
+      .replaceAll(String.fromCharCode(13), " ")
+      .replaceAll(String.fromCharCode(10), " ")
+      .replaceAll(String.fromCharCode(9), " ")
+      .trim();
+  const displayName = singleLine(tool.displayName ?? "");
+  if (displayName) return displayName.slice(0, 100);
+  const description = singleLine(tool.definition.function.description ?? "");
+  return description ? description.slice(0, 100) : "Assistant action";
+}
 
 /**
  * Error indicating that a registered tool's arguments violate its declared schema.

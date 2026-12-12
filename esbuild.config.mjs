@@ -25,7 +25,7 @@ function getBuildMetadata() {
   return {
     name: "Touch Grass Bible",
     description:
-      "The bible app that keeps you grounded in the word while letting you into some functionality.",
+      "Stay grounded in God's Word while exploring Scripture with helpful study tools",
     version: targetVersion,
     build: new Date().toISOString(),
     author: "Justice Vellacott",

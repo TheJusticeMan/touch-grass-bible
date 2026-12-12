@@ -109,7 +109,8 @@ describe("Strong's definitions", () => {
     expect(addVerseAction).toHaveBeenCalledOnce();
     expect(addVerseAction.mock.calls[0][0]).toMatchObject({
       id: "strongs-definitions",
-      name: "Show Strong's definitions",
+      name: "Strong's Definitions",
+      description: "Select a numbered tag to explore its original Hebrew or Greek word and grammar",
     });
     expect(app.files.loadJSON).not.toHaveBeenCalled();
   });
@@ -164,7 +165,7 @@ describe("Strong's definitions", () => {
     await vi.waitFor(() =>
       expect(element.querySelector('.strongs-grammar-code[data-parsing-code="H8804"]')).not.toBeNull(),
     );
-    expect(element.textContent).toContain("Grammatical parsing code");
+    expect(element.textContent).toContain("Grammar Details");
     expect(element.querySelectorAll(".strongs-definition-node")).toHaveLength(0);
     expect(element.querySelector('.strongs-definition-missing[data-strongs-number="H8804"]')).toBeNull();
 
@@ -202,7 +203,9 @@ describe("Strong's definitions", () => {
     });
 
     await vi.waitFor(() =>
-      expect(element.querySelector(".strongs-lookup-error")?.textContent).toContain("dictionary unavailable"),
+      expect(element.querySelector(".strongs-lookup-error")?.textContent).toContain(
+        "Word definitions are unavailable right now",
+      ),
     );
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();

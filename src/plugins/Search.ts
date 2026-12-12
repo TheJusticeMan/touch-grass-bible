@@ -67,7 +67,7 @@ class BibleSearchCategory extends CommandCategory<VerseRef> {
     state: stateMapping<CommandPaletteState>,
     public plugin: BibleSearchPlugin,
   ) {
-    super(state, "Search bible", "Search for verses in the Bible");
+    super(state, "Keyword Search", "Find words or phrases across Scripture");
   }
 
   getItems(): VerseRef[] {
@@ -131,7 +131,7 @@ export class GoToVerseCategory extends CommandCategory<BibleMatch> {
     state: stateMapping<CommandPaletteState>,
     public plugin: BibleSearchPlugin,
   ) {
-    super(state, "Go to verse", "Navigate by reference or browse books and chapters");
+    super(state, "Go to Verse", "Jump to a reference or browse books and chapters");
   }
 
   getItems(): BibleMatch[] {

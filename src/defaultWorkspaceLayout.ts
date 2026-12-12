@@ -26,7 +26,7 @@ export function createDefaultWorkspaceLayout(): PanelContainerSerialized {
         type: "view",
         isPersistent: true,
         activeIndex: 0,
-        children: [{ viewType: "knowledge-base-index", title: "Knowledge Base", state: "" }],
+        children: [{ viewType: "knowledge-base-index", title: "Study Notes", state: "" }],
       },
     ],
   };

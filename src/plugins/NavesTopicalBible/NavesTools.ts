@@ -36,6 +36,7 @@ export function createBibleSearchTopicsTool(getNodes: () => NaveStudyNode[]): To
   }
 > {
   return {
+    displayName: "Find Related Subjects",
     definition: {
       function: {
         name: "bible_search_topics",
@@ -51,7 +52,7 @@ export function createBibleSearchTopicsTool(getNodes: () => NaveStudyNode[]): To
         },
       },
     },
-    getActivityText: args => `Searching Nave's topics for ${args.query}`,
+    getActivityText: args => `Finding subjects related to ${args.query}`,
     execute: args => ({
       source: "Nave's Topical Bible",
       query: args.query.trim(),
@@ -80,6 +81,7 @@ export function createBibleGetTopicTool(getNodes: () => NaveStudyNode[]): Tool<
   }
 > {
   return {
+    displayName: "Open a Subject",
     definition: {
       function: {
         name: "bible_get_topic",
@@ -92,7 +94,10 @@ export function createBibleGetTopicTool(getNodes: () => NaveStudyNode[]): Tool<
         },
       },
     },
-    getActivityText: args => `Opening Nave's topic ${args.topicId}`,
+    getActivityText: args => {
+      const topic = getNaveTopic(getNodes(), args.topicId.trim());
+      return topic ? `Opening ${topic.path.join(" / ")}` : "Opening the selected subject";
+    },
     execute: args => {
       const nodes = getNodes();
       const topic = getNaveTopic(nodes, args.topicId.trim());

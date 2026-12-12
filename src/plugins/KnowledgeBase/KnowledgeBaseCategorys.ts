@@ -39,11 +39,11 @@ export class TopicLabels extends CommandCategory<Topic> {
     state: stateMapping<CommandPaletteState>,
     public plugin: KnowledgeBasePlugin,
   ) {
-    super(state, "Your Topics", "Manage your topics and their associated verses");
+    super(state, "Your Topics", "Create, organize, and edit custom study lists");
 
     this.extras = van.derive(() => [
       {
-        title: this.isediting.val ? "Stop Editing Topics" : "Edit Topics",
+        title: "Edit Topics",
         description: "",
         click: () => {
           this.isediting.val = !this.isediting.val;
@@ -78,7 +78,7 @@ export class TopicLabels extends CommandCategory<Topic> {
         ? div(
             {
               class: "icon-button",
-              title: "Delete topic",
+              title: "Delete Topic",
               onclick: (e: Event) => {
                 e.stopPropagation();
                 this.plugin.topics.val = this.plugin.topics.val.filter(q => q.id !== item.id);
@@ -113,10 +113,10 @@ export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange>
     state: stateMapping<CommandPaletteState>,
     public plugin: KnowledgeBasePlugin,
   ) {
-    super(state, "Verse List", "Manage your verse list");
+    super(state, "Active Topic", "Review and update the passages saved here");
     this.extras = van.derive(() => [
       {
-        title: this.isediting.val ? "Stop Editing Topic" : "Edit Topic",
+        title: "Edit Topic",
         description: "",
         click: () => (
           (this.isediting.val = !this.isediting.val),
@@ -125,7 +125,7 @@ export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange>
         ),
       },
       {
-        title: `View: ${this.plugin.currentTopic.val.title.val}`,
+        title: "Open Current Topic",
         description: "",
         click: () => (this.plugin.openView({ topic: this.plugin.currentTopic.val.id }), true),
       },
@@ -137,7 +137,7 @@ export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange>
     ]);
     this.allItems = van.derive(() => this.plugin.currentTopic.val.verses.val);
 
-    van.derive(() => (this.title.val = `Topic: ${this.plugin.currentTopic.val.title.val}`));
+    van.derive(() => (this.title.val = this.plugin.currentTopic.val.title.val));
   }
 
   criteria = [(item: VerseRef | VerseRefRange) => item.toString()];
@@ -154,7 +154,7 @@ export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange>
         ? div(
             {
               class: "icon-button",
-              title: "Delete verse from topic",
+              title: "Delete Verse from Topic",
               onclick: (e: Event) => {
                 e.stopPropagation();
                 this.plugin.currentTopic.val.verses.val = this.plugin.currentTopic.val.verses.val.filter(

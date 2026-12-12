@@ -153,7 +153,7 @@ export class BibleMapView extends View {
   private lastActiveVerseKey = "";
 
   private readonly worldTransformState = van.state("translate(0,0)");
-  private readonly statusTextState = van.state("Loading map terrain...");
+  private readonly statusTextState = van.state("Preparing Bible locations");
   private readonly viewBoxState = van.state("0 0 1200 700");
   private readonly mapLabelFontSizeState = van.state("18px");
   private readonly landClipPathState = van.state("");
@@ -346,14 +346,14 @@ export class BibleMapView extends View {
       this.terrainPathCacheKey = "";
       this.countryPathCache = null;
       if (!this.points.length) {
-        this.renderEmptyState("No map points available.");
+        this.renderEmptyState("Try again later to explore the places in Scripture");
         return;
       }
       this.renderMap();
-      this.updateStatus(`${this.points.length.toLocaleString()} chapters mapped`);
+      this.updateStatus(`${this.points.length.toLocaleString()} chapters are shown`);
     } catch (error) {
       this.plugin.app.console.error("Failed to load bible land map data", error);
-      this.renderEmptyState(`Could not load ${this.dataPath}. The error was: ${error}`);
+      this.renderEmptyState("The map is unavailable right now. Try again later");
     }
   }
 

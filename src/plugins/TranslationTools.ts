@@ -11,6 +11,7 @@ export function createBibleListTranslationsTool(
   context: TranslationToolsContext,
 ): Tool<Record<string, never>, ReturnType<TranslationToolsContext["listTranslations"]>> {
   return {
+    displayName: "List Available Translations",
     definition: {
       function: {
         name: "bible_list_translations",
@@ -27,6 +28,7 @@ export function createBibleCompareTranslationsTool(
   context: TranslationToolsContext,
 ): Tool<CompareTranslationsArgs, CompareTranslationsResult> {
   return {
+    displayName: "Compare Translations",
     definition: {
       function: {
         name: "bible_compare_translations",

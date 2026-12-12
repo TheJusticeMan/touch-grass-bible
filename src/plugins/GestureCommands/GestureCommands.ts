@@ -100,10 +100,10 @@ class AddGesture extends CommandCategory<Command> {
     state: stateMapping<CommandPaletteState>,
     public plugin: GesturePlugin,
   ) {
-    super(state, "Add Gesture", "Add a new gesture command");
+    super(state, "Add Gesture", "Connect a motion to a shortcut");
     this.extras = van.derive(() => {
       if (this.plugin.lastLine.length === 0) {
-        return [{ title: "No gesture captured", description: "Draw a gesture over the button first." }];
+        return [{ title: "Draw a Motion to Add a Shortcut", description: "Move across the floating button" }];
       }
       return [];
     });
@@ -111,8 +111,8 @@ class AddGesture extends CommandCategory<Command> {
 
   renderItem(command: Command): CommandItem {
     return {
-      title: `Add Gesture for: ${command.name}`,
-      description: command.description,
+      title: "Add Gesture",
+      description: `Connect this shortcut to ${command.name}`,
       click: () => {
         this.plugin.settings.commandGestures.val = [
           ...this.plugin.settings.commandGestures.val,

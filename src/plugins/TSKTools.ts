@@ -43,11 +43,12 @@ export function createBibleGetCrossReferencesTool(
   crossReferences: Record<string, [string, number][]>,
 ): Tool<CrossReferenceToolArgs, CrossReferenceToolResult> {
   return {
+    displayName: "Find Related Passages",
     definition: {
       function: {
         name: "bible_get_cross_references",
         description:
-          "Return ranked TSK+ cross-reference suggestions; these are study leads, not proof of an explicit link.",
+          "Suggest passages from Treasury of Scripture Knowledge (TSK+); these are study leads, not proof of a direct link.",
         parameters: {
           type: "object",
           properties: {
@@ -64,7 +65,15 @@ export function createBibleGetCrossReferencesTool(
         },
       },
     },
-    getActivityText: args => `Finding cross-references for ${args.osis}`,
+    getActivityText: args => {
+      const [bookCode, chapterText, verseText] = args.osis.trim().split(".");
+      const book = VerseRef.BookShortNames.find(candidate => candidate.toLowerCase() === bookCode?.toLowerCase());
+      return book
+        ? `Finding related passages for ${book} ${chapterText}:${verseText} in ${
+            args.translation || translationContext.defaultTranslation()
+          }`
+        : "Finding related passages for the selected verse";
+    },
     execute: async args => {
       const normalizedOsis = args.osis.trim();
       const [requestedBookCode, chapterText, verseText] = normalizedOsis.split(".");

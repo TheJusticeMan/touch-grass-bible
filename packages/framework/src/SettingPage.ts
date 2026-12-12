@@ -97,7 +97,7 @@ export type SettingsEntry =
 /** Initial page used before a settings category has been populated. */
 const emptySettingPage: ChildSettingPage = {
   kind: "page",
-  label: "Hello",
+  label: "Choose a Setting",
   items: [],
 };
 
@@ -277,7 +277,7 @@ export class SettingRootPageList extends CommandCategory<RootSettingPage> {
     private cb: (item: RootSettingPage) => void,
     private readonly activePage?: State<RootSettingPage>,
   ) {
-    super(state, "Settings", "Configure Touch Grass Bible settings");
+    super(state, "Settings", "Customize appearance, extensions, and app preferences");
   }
 
   /**

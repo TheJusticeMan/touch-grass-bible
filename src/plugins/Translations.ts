@@ -57,7 +57,7 @@ class translationCategory extends CommandCategory<string> {
     state: stateMapping<CommandPaletteState>,
     public plugin: TranslationsPlugin,
   ) {
-    super(state, "Translations", "List of available Bible translations");
+    super(state, "Translations", "Choose the version shown throughout the app");
     this.allItems = van.derive(() => this.plugin.app.translationManager.availableTranslations);
   }
 

@@ -4,7 +4,7 @@ import Plugin from "src/core/Plugin";
 import { VerseRef } from "src/models/VerseRef";
 import "./Journal.css";
 
-const { div, button, img, input } = van.tags;
+const { div, button, img, input, span } = van.tags;
 
 const JournalViewID = "journal-panel";
 
@@ -82,8 +82,8 @@ export default class JournalPlugin extends Plugin {
 
     this.addVerseAction({
       id: "add-journal-verse-entry",
-      name: "Add Journal Verse Entry",
-      description: "Add a verse reference as a journal entry.",
+      name: "Save Verse to Journal",
+      description: "Keep this passage with your notes",
       icon: Plus,
       isAvailable: () => true,
       onTrigger: info => {
@@ -181,9 +181,13 @@ class JournalPanel extends View {
       ),
       button({ class: "add-button", onclick: () => this.addEntry() }, "Add Entry"),
       button({ class: "add-button", onclick: () => void this.addImageEntry() }, "Add Image"),
-      button(
-        { class: "add-button", onclick: () => this.addVerseEntry(this.verse.val) },
-        () => `Add ${this.verse.val.toString()}`,
+      div(
+        { class: "current-verse-add" },
+        button(
+          { class: "add-button", onclick: () => this.addVerseEntry(this.verse.val) },
+          "Add Current Verse",
+        ),
+        span({ class: "current-verse-reference" }, () => this.verse.val.toString()),
       ),
     );
     this.el.appendChild(content);

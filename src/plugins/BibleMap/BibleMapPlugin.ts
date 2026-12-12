@@ -19,7 +19,7 @@ export default class BibleMapPlugin extends Plugin {
       id: "open-bible-map",
       name: "Open Bible Map",
       icon: Map,
-      description: "Open the interactive 2D Bible Land Map.",
+      description: "Explore the places and journeys described in Scripture",
       callback: () => this.revealBibleMap(),
     });
   }

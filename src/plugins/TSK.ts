@@ -42,9 +42,8 @@ export default class TSK extends Plugin {
 
     this.addVerseAction({
       id: "cross-ref",
-      name: "View cross references (TSK+)",
-      description:
-        "View cross references for this verse from the Treasury of Scripture Knowledge and related resources",
+      name: "Related Passages",
+      description: "Browse cross-references from the Treasury of Scripture Knowledge (TSK+)",
       icon: Waypoints,
       isAvailable: verseInfo => this.crossReferenceRangesForVerse(verseInfo.verse).length > 0,
       onTrigger: verseInfo => {
@@ -103,16 +102,16 @@ class CrossRefCategory extends CommandCategory<VerseRefRange> {
     state: stateMapping<CommandPaletteState>,
     public plugin: TSK,
   ) {
-    super(state, "Cross references (TSK+)", "Cross references for the selected verse");
+    super(state, "Related Passages", "Cross-references from the Treasury of Scripture Knowledge (TSK+)");
     this.allItems = van.derive(() => {
       const verse = this.plugin.app.verseState.val;
 
       if (verse) {
-        this.title.val = `Cross references for ${verse.toString()}`;
+        this.title.val = `Related Passages for ${verse.toString()}`;
         return this.plugin.crossReferenceRangesForVerse(verse);
       }
 
-      this.title.val = "Cross references (TSK+)";
+      this.title.val = "Related Passages";
       return [];
     });
   }

@@ -145,8 +145,15 @@
   background: var(--color-surface);
 }
 
+.ai-chat-tool-details-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
 .ai-chat-tool-details {
-  flex: none;
+  flex: 1;
+  min-width: 0;
   border: 1px solid var(--color-border);
   border-radius: var(--border-radius-small, 0.35rem);
   padding: 0.35rem 0.55rem;
@@ -160,6 +167,12 @@
   font-weight: 600;
 }
 
+.ai-chat-tool-count {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs, 0.78rem);
+}
+
 .ai-chat-tool-list {
   display: flex;
   flex-direction: column;
@@ -169,13 +182,14 @@
 }
 
 .ai-chat-tool-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
   overflow-wrap: anywhere;
 }
 
-.ai-chat-tool-entry code {
-  margin-right: 0.4rem;
-  color: var(--color-accent-strong);
-  font-size: inherit;
+.ai-chat-tool-entry strong {
+  color: var(--color-text);
 }
 
 .ai-chat-status {
@@ -226,6 +240,15 @@
 
 .ai-chat-send-actions {
   margin-left: auto;
+}
+
+.ai-chat-model-name {
+  max-width: min(16rem, 34vw);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-chat-send-actions button[type="submit"] {

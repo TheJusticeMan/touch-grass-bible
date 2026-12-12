@@ -88,7 +88,7 @@ describe("active category rows", () => {
 
     expect(row).not.toBeNull();
     expect(input).not.toBeNull();
-    expect(menuButton?.getAttribute("aria-label")).toBe("Open palette menu");
+    expect(menuButton?.getAttribute("aria-label")).toBe("Open Menu");
   });
 
   test("uses a category-specific search placeholder", async () => {
@@ -149,8 +149,8 @@ describe("active category rows", () => {
 
     expect(topics.name).toBe("Topics");
     expect(naves.name).toBe("Naves Topical Bible");
-    expect(topics.description).toBe('Load "Topics" to see more details');
-    expect(naves.description).toBe('Load "Naves Topical Bible" to see more details');
+    expect(topics.description).toBe("Open this section to see what it offers");
+    expect(naves.description).toBe("Open this section to see what it offers");
   });
 
   test("preserves palettes registered after a category sort is queued", async () => {

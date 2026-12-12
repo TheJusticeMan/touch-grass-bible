@@ -117,6 +117,7 @@ export function createBibleGetVerseTool(
   context: TranslationToolsContext,
 ): Tool<GetVerseArgs, GetVerseResult> {
   return {
+    displayName: "Read a Verse",
     definition: {
       function: {
         name: "bible_get_verse",
@@ -134,7 +135,8 @@ export function createBibleGetVerseTool(
         },
       },
     },
-    getActivityText: args => `Reading ${args.book} ${args.chapter}:${args.verse}`,
+    getActivityText: args =>
+      `Reading ${args.book} ${args.chapter}:${args.verse} in ${args.translation || "KJV"}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const book = requireBook(bible, args.book);
@@ -151,6 +153,7 @@ export function createBibleGetChapterTool(
   context: TranslationToolsContext,
 ): Tool<GetChapterArgs, GetChapterResult> {
   return {
+    displayName: "Read a Chapter",
     definition: {
       function: {
         name: "bible_get_chapter",
@@ -167,7 +170,7 @@ export function createBibleGetChapterTool(
         },
       },
     },
-    getActivityText: args => `Reading ${args.book} ${args.chapter}`,
+    getActivityText: args => `Reading ${args.book} ${args.chapter} in ${args.translation || "KJV"}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const book = requireBook(bible, args.book);
@@ -190,6 +193,7 @@ export function createBibleGetPassageTool(
   context: TranslationToolsContext,
 ): Tool<GetPassageArgs, StudyPassageResult> {
   return {
+    displayName: "Read a Passage",
     definition: {
       function: {
         name: "bible_get_passage",
@@ -210,7 +214,9 @@ export function createBibleGetPassageTool(
       },
     },
     getActivityText: args =>
-      `Reading ${args.book} ${args.chapter}:${args.startVerse}${args.endVerse ? `-${args.endVerse}` : ""}`,
+      `Reading ${args.book} ${args.chapter}:${args.startVerse}${args.endVerse ? `-${args.endVerse}` : ""} in ${
+        args.translation || context.defaultTranslation()
+      }`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation);
       return getPassageFromBible(bible, args, code);
@@ -222,6 +228,7 @@ export function createBibleSearchTool(
   context: TranslationToolsContext,
 ): Tool<SearchBibleArgs, SearchBibleResult> {
   return {
+    displayName: "Search Scripture",
     definition: {
       function: {
         name: "bible_search",
@@ -238,7 +245,8 @@ export function createBibleSearchTool(
         },
       },
     },
-    getActivityText: args => `Searching the Bible for ${args.query}`,
+    getActivityText: args =>
+      `Searching the Bible for ${args.query} in ${args.translation || "KJV"}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const query = args.query.trim();

@@ -136,7 +136,7 @@ class ReadingPlanCategory extends CommandCategory<[string, number]> {
     state: stateMapping<CommandPaletteState>,
     public plugin: ReadingPlansPlugin,
   ) {
-    super(state, "Reading Plans", "Your daily Bible reading plan");
+    super(state, "Reading Plans", "Track daily schedules and guided study progress");
     van.derive(() => {
       const plan = plugin.activePlan;
       this.allItems.val = plan ? plan.readings : [];
@@ -146,11 +146,11 @@ class ReadingPlanCategory extends CommandCategory<[string, number]> {
   renderItem([book, chapter]: [string, number]): CommandItem {
     const { dayIndex } = this.plugin.settings;
     const index = (this.plugin.activePlan?.readings ?? []).findIndex(([b, c]) => b === book && c === chapter);
-    const label = index === dayIndex.val ? `-> ${book} ${chapter}` : `${book} ${chapter}`;
+    const label = `${book} ${chapter}`;
     return {
       title: label,
       description:
-        index < dayIndex.val ? "Completed" : index === dayIndex.val ? "Today's reading" : "Upcoming",
+        index === dayIndex.val ? "Today's passage" : index < dayIndex.val ? "Completed" : "Upcoming",
       click: () => {
         this.plugin.app.verseState.val = new VerseRef(resolveReadingBook(book), chapter, 1);
         if (index === dayIndex.val) void this.plugin.advance();

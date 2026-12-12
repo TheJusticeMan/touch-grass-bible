@@ -1,7 +1,7 @@
 /**
  * Stable command-palette category identifiers for built-in app plugins.
  */
-export const AICategoryID = "ai";
+export const AICategoryID = "study-assistant";
 export const AIEmbeddingSearchCategoryID = "ai-embedding-search";
 export const BibleSearchCategoryID = "bible-search";
 export const GoToVerseCategoryID = "go-to-verse";

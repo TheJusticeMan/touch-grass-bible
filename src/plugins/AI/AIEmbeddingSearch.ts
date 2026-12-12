@@ -2,6 +2,7 @@ import { CommandCategory, CommandItem, CommandPaletteState, stateMapping, van } 
 import { VerseRef } from "src/models/VerseRef";
 import { AICategoryID } from "src/plugins/categoryIDs";
 import type AIPlugin from "./AI";
+import { AISettingsID } from "./AI";
 import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
 
 type EmbeddingSearchCommand = { type: "query"; query: string } | { type: "hit"; hit: EmbeddingSearchHit };
@@ -46,25 +47,22 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     public plugin: AIPlugin,
     private dbService: AIEmbeddingSearchDB,
   ) {
-    super(
-      state,
-      "AI Semantic Verse Search",
-      "Semantic search over verse embeddings using Orama. Requires a generated embeddings JSON file.",
-    );
+    super(state, "Smart Verse Search", "Find passages by meaning, theme, or question");
     this.extras = van.derive(() => {
       const items: CommandItem[] = [
         {
-          title: "Back to AI chat",
-          description: "Return to AI Q&A mode",
+          title: "Back to Study Chat",
+          description: "Ask a question about Scripture",
           click: () => (this.updateViewState({ topCategory: AICategoryID }), false),
         },
       ];
 
       if (!this.plugin.settings.aiApiKey.val) {
         items.push({
-          title: "No OpenAI API key set",
-          description: "OpenAI embeddings need a key. Ollama fallback is used if local server is available.",
-          click: () => (this.plugin.app.settingsUI.openPage("ai"), false),
+          title: "Set Up Passage Search",
+          description:
+            "Add your AI provider's API key or run Ollama (a local AI service) to search passages by meaning",
+          click: () => (this.plugin.app.settingsUI.openPage(AISettingsID), false),
         });
       }
 
@@ -108,7 +106,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
 
   renderItem(command: EmbeddingSearchCommand): CommandItem {
     if (command.type === "query") {
-      let status = "Generate query embedding, then search nearest verses";
+      let status = "Find passages related to your question";
       const asyncStatus = this.asyncStatus.val;
 
       if (this.state.query.val.trim() === command.query && asyncStatus.state === "loading") {
@@ -116,12 +114,12 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
       } else if (asyncStatus.state === "error" && this.lastQuery.val === command.query) {
         status = asyncStatus.message;
       } else if (this.resultsQuery.val === command.query) {
-        status = `Search finished: ${this.lastResults.val.length} result(s)`;
+        status = `Found ${this.lastResults.val.length} related passages`;
       }
 
       return {
         key: `query:${command.query}`,
-        title: `Semantic search: ${command.query}`,
+        title: "Search by Meaning",
         description: status,
         click: () => {
           this.requestSearch(command.query, true);
@@ -133,7 +131,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     return {
       key: `verse:${command.hit.verse.toString()}`,
       title: command.hit.verse.toString(),
-      description: `${command.hit.text} ${(command.hit.score * 100).toFixed(1)}%`,
+      description: `${command.hit.text}; match strength ${Math.round(command.hit.score * 100)}%`,
       click: () => {
         this.plugin.app.verseState.val = command.hit.verse;
         return true;
@@ -155,12 +153,12 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     if (query === this.resultsQuery.val) {
       this.invalidateAsync({
         state: "success",
-        message: `Search finished: ${this.lastResults.val.length} result(s) for: ${query}`,
+        message: `Found ${this.lastResults.val.length} related passages for “${query}”`,
       });
       return;
     }
 
-    this.invalidateAsync({ state: "loading", message: `Waiting to search: ${query}` });
+    this.invalidateAsync({ state: "loading", message: "Preparing your search" });
     const schedule = () => {
       this.searchDebounceTimer = null;
       if (query === this.state.query.val.trim()) void this.runSearch(query);
@@ -203,14 +201,19 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
           .filter((hit): hit is EmbeddingSearchHit => hit !== null);
       },
       {
-        loadingMessage: `Searching embeddings for: ${query}`,
-        successMessage: results => {
-          const source = this.dbService.sourceProvider
-            ? ` using ${this.dbService.sourceProvider}:${this.dbService.sourceModel || "unknown"}`
-            : "";
-          return `Search finished: ${results.length} result(s) for: ${query}${source}`;
+        loadingMessage: `Finding passages related to “${query}”`,
+        successMessage: results => `Found ${results.length} related passages for “${query}”`,
+        errorMessage: error => {
+          const message = error instanceof Error ? error.message : "";
+          if (
+            message.startsWith("Passage search is unavailable.") ||
+            message.startsWith("Add your AI provider's API key") ||
+            message.startsWith("Start Ollama")
+          ) {
+            return message;
+          }
+          return "Passage search is unavailable. Check your settings and try again";
         },
-        errorMessage: error => `Search failed: ${error instanceof Error ? error.message : String(error)}`,
       },
       results => {
         this.lastQuery.val = query;
@@ -237,7 +240,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
 
   private async embedQueryOpenAI(query: string, model: string, signal: AbortSignal): Promise<number[]> {
     if (!this.plugin.settings.aiApiKey.val) {
-      throw new Error("This embedding index expects OpenAI-compatible embeddings, but no API key is set.");
+      throw new Error("Add your AI provider's API key to search passages");
     }
     const endpoint = this.plugin.chat.endpoint;
     const baseUrl = endpoint.endsWith("/chat/completions")

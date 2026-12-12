@@ -25,11 +25,11 @@ export default class SettingsPlugin extends Plugin {
     this.registerSettingPage({
       id: "appearance",
       label: "Appearance",
-      description: "Customize the appearance of the app",
+      description: "Choose how the app looks and feels",
       items: [
         {
           kind: "setting",
-          label: "Font size",
+          label: "Font Size",
           type: "range",
           value: this.app.settings.fontSize,
           min: MIN_BASE_FONT_SIZE,
@@ -40,8 +40,8 @@ export default class SettingsPlugin extends Plugin {
 
     this.registerSettingPage({
       id: "plugins",
-      label: "Plugins",
-      description: "Manage installed plugins",
+      label: "Features",
+      description: "Choose which parts of the app are available",
       items: van.derive(
         () => (
           void this.app.plugins.children.val,
@@ -81,13 +81,13 @@ export default class SettingsPlugin extends Plugin {
 
       this.registerSettingPage({
         id: "external-plugins",
-        label: "External plugins",
-        description: "Install and manage external JavaScript plugins",
+        label: "Add-Ons",
+        description: "Manage trusted extras that personalize your app",
         items: van.derive(() => [
           {
             kind: "action" as const,
-            label: "Install plugin",
-            description: "Upload a trusted JavaScript plugin (.js); plugins have full app access.",
+            label: "Choose an Add-On",
+            description: "Only use software from people you trust; it can access your app and saved data",
             click: () => {
               this.app.files.uploadTextFile(
                 ".js",
@@ -115,42 +115,45 @@ export default class SettingsPlugin extends Plugin {
               );
             },
           },
-          ...installedPlugins.val.map(filename => ({
-            kind: "action" as const,
-            label: `Uninstall: ${filename}`,
-            description: "Remove this plugin",
-            click: async () => {
-              const confirmed = await this.app.commandPalette.confirm(`Uninstall plugin: ${filename}?`);
-              if (!confirmed) return;
-              try {
-                await this.app.externalPlugins!.uninstallPlugin(filename);
-                this.app.console.log(`Plugin uninstalled: ${filename}`);
-                await refreshInstalledPlugins();
-              } catch (error) {
-                this.app.console.error(`Failed to uninstall plugin "${filename}":`, error);
-              }
-            },
-          })),
+          ...installedPlugins.val.map(filename => {
+            const displayName = filename.endsWith(".js") ? filename.slice(0, -3) : filename;
+            return {
+              kind: "action" as const,
+              label: "Remove Add-On",
+              description: `Installed as ${displayName}. Choose it again to restore it`,
+              click: async () => {
+                const confirmed = await this.app.commandPalette.confirm(`Remove ${displayName} from this app?`);
+                if (!confirmed) return;
+                try {
+                  await this.app.externalPlugins!.uninstallPlugin(filename);
+                  this.app.console.log(`Plugin uninstalled: ${filename}`);
+                  await refreshInstalledPlugins();
+                } catch (error) {
+                  this.app.console.error(`Failed to uninstall plugin: ${filename}`, error);
+                }
+              },
+            };
+          }),
         ]),
       });
     }
 
     this.registerSettingPage({
       id: "extra",
-      label: "Extra",
-      description: "Manage extra app settings",
+      label: "More Options",
+      description: "Manage troubleshooting, backups, and shortcuts",
       items: [
         {
           kind: "setting",
-          label: "Debug console",
-          description: "Toggle the in-app debug console",
+          label: "Troubleshooting Details",
+          description: "Show messages that can help diagnose problems",
           type: "boolean",
           value: this.app.settings.enableLogging,
         },
         {
           kind: "action",
-          label: "Download settings",
-          description: "Export the current app settings",
+          label: "Download Settings",
+          description: "Save a copy of your preferences",
           click: () => {
             this.app.files.downloadFile("TouchGrassBibleSettings.json", this.app.settings);
             return false;
@@ -158,8 +161,8 @@ export default class SettingsPlugin extends Plugin {
         },
         {
           kind: "action",
-          label: "Upload settings",
-          description: "Import app settings from a file",
+          label: "Restore Preferences",
+          description: "Use a saved copy of your app options",
           click: async () => {
             this.app.files.uploadFile(
               ".json",
@@ -173,8 +176,8 @@ export default class SettingsPlugin extends Plugin {
         },
         {
           kind: "action",
-          label: "Reset settings",
-          description: "Reset all app settings to default",
+          label: "Restore Default Preferences",
+          description: "Return app options to their original choices",
           click: async () => {
             const confirmed = await this.app.commandPalette.confirm(
               "Are you sure you want to delete all your data including bookmarks?",
@@ -187,20 +190,20 @@ export default class SettingsPlugin extends Plugin {
           kind: "action",
           label: "Keyboard Shortcuts",
           description:
-            "Ctrl+Enter -> Open command palette\n" +
-            "Escape -> Close palette\n" +
-            "Arrow Up/Down -> Navigate palette items\n" +
-            "Enter -> Select item\n" +
-            "Backspace -> Go back in navigation\n" +
-            "Arrow Right -> Open navigation panel",
+            "Ctrl+Enter opens search\n" +
+            "Escape closes the menu\n" +
+            "Arrow keys move between choices\n" +
+            "Enter selects a choice\n" +
+            "Backspace returns to the previous section\n" +
+            "Arrow Right opens the next section",
           click: () => {},
         },
         {
           kind: "action",
           label: info.name,
-          description: `Version: ${info.version}\nAuthor: ${info.author}\nBuilt: ${new Date(
+          description: `Version ${info.version}\nCreated by ${info.author}\nUpdated ${new Date(
             info.build,
-          ).toString()}\nLicense: ${info.license}\n\n${info.description}`,
+          ).toString()}\nLicense ${info.license}\n\n${info.description}`,
           click: () => {},
         },
       ],

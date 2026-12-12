@@ -36,6 +36,7 @@ import {
   TranslationsPlugin,
   TSKPlugin,
 } from "./plugins";
+import { AISettingsID } from "./plugins/AI/AI";
 import { VerseScreen } from "./ui/VerseScreen";
 
 /**
@@ -161,8 +162,8 @@ export default class TouchGrassBibleApp extends App {
         pluginClass: TSKPlugin,
         manifest: {
           id: "tsk",
-          name: "TSK+",
-          description: "Enhanced cross references from Treasury of Scripture Knowledge.",
+          name: "Related Passages",
+          description: "Cross-references from the Treasury of Scripture Knowledge (TSK+)",
           version: "1.0.0",
         },
       },
@@ -170,8 +171,8 @@ export default class TouchGrassBibleApp extends App {
         pluginClass: BibleSearchPlugin,
         manifest: {
           id: "bible-search",
-          name: "Bible Search",
-          description: "Search for verses in the Bible.",
+          name: "Keyword Search",
+          description: "Find words or phrases across Scripture",
           version: "1.0.0",
         },
       },
@@ -179,8 +180,8 @@ export default class TouchGrassBibleApp extends App {
         pluginClass: TopicalBiblePlugin,
         manifest: {
           id: "topical-bible",
-          name: "Topical Bible",
-          description: "Browse topics and their associated verses from OpenBible.info.",
+          name: "Popular Topics",
+          description: "Browse subject headings from the OpenBible.info topic index",
           version: "1.0.0",
         },
       },
@@ -189,7 +190,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "naves-topical-bible",
           name: "Nave's Topical Bible",
-          description: "Browse Nave's Topical Bible topics, subtopics, related topics, and verses.",
+          description: "Explore nearly 20,000 subjects and subtopics",
           version: "1.0.0",
         },
       },
@@ -197,8 +198,8 @@ export default class TouchGrassBibleApp extends App {
         pluginClass: KnowledgeBasePlugin,
         manifest: {
           id: "knowledge-base",
-          name: "Knowledge Base",
-          description: "Create Questions and Answers to build your own Bible knowledge base.",
+          name: "Study Notes",
+          description: "Save questions, answers, and passages for later",
           version: "1.0.0",
         },
       },
@@ -207,7 +208,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "journal",
           name: "Journal",
-          description: "Write a continuous journal stream with reading history.",
+          description: "Keep reflections and passages together over time",
           version: "1.0.0",
         },
       },
@@ -216,7 +217,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "translations",
           name: "Translations",
-          description: "View and switch between different Bible translations.",
+          description: "Choose the version shown throughout the app",
           version: "1.0.0",
         },
       },
@@ -225,16 +226,16 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "settings",
           name: "Settings",
-          description: "Configure Touch Grass Bible settings",
+          description: "Choose how the app works",
           version: "1.0.0",
         },
       },
       {
         pluginClass: AIPlugin,
         manifest: {
-          id: "ai",
-          name: "AI Assistant",
-          description: "AI-powered Bible study assistant.",
+          id: AISettingsID,
+          name: "Study Assistant",
+          description: "Ask questions and explore Scripture with relevant context",
           version: "1.0.0",
         },
       },
@@ -243,7 +244,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "share",
           name: "Share",
-          description: "Share verses via external links.",
+          description: "Create a link to send a passage to someone",
           version: "1.0.0",
         },
       },
@@ -252,7 +253,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "strongs-definitions",
           name: "Strong's Definitions",
-          description: "Inline Strong's definitions and grammatical parsing for verses.",
+          description: "Select a numbered tag to explore original Hebrew or Greek words and their grammar",
           version: "1.0.0",
         },
       },
@@ -260,8 +261,8 @@ export default class TouchGrassBibleApp extends App {
         pluginClass: GesturePlugin,
         manifest: {
           id: "gesture-commands",
-          name: "Gesture Commands",
-          description: "Trigger commands by drawing gestures on the floating action button.",
+          name: "Gestures",
+          description: "Draw a motion to open app features",
           version: "1.0.0",
         },
       },
@@ -270,7 +271,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "bible-map",
           name: "Bible Map",
-          description: "Explore a 2D UMAP landscape of Bible chapters.",
+          description: "Explore places and journeys throughout Scripture",
           version: "1.0.0",
         },
       },
@@ -279,7 +280,7 @@ export default class TouchGrassBibleApp extends App {
         manifest: {
           id: "reading-plans",
           name: "Reading Plans",
-          description: "Follow structured daily Bible reading plans.",
+          description: "Follow a daily schedule through selected passages",
           version: "1.0.0",
         },
       },

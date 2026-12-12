@@ -238,8 +238,8 @@ export class AIEmbeddingSearchDB {
 
         this.lastError = "";
         return true;
-      } catch (error) {
-        this.lastError = error instanceof Error ? error.message : String(error);
+      } catch {
+        this.lastError = "Passage search is unavailable. Check your settings and try again";
         this.initPromise = null; // allow retry after fixing the issue (e.g. adding API key or starting Ollama)
         return false;
       }
@@ -290,9 +290,9 @@ export class AIEmbeddingSearchDB {
     if (accessible.length === 0) {
       const providers = [...new Set(entries.map(e => e.provider))];
       const messages: string[] = [];
-      if (providers.includes("openai")) messages.push("OpenAI (no API key configured)");
-      if (providers.includes("ollama")) messages.push("Ollama (not running at localhost:11434)");
-      throw new Error(`No embedding database is accessible. Tried: ${messages.join(", ")}`);
+      if (providers.includes("openai")) messages.push("add your AI provider's API key");
+      if (providers.includes("ollama")) messages.push("start Ollama on this computer");
+      throw new Error(`Passage search is unavailable. To use it, ${messages.join(" or ")}`);
     }
 
     // Prefer OpenAI if key is set and an OpenAI DB is available
@@ -305,7 +305,7 @@ export class AIEmbeddingSearchDB {
     if (provider === "openai") {
       if (!apiKey) {
         throw new Error(
-          "This embedding index requires OpenAI but no API key is configured. Set your API key in Settings.",
+          "Add your AI provider's API key to search passages",
         );
       }
       return; // key present - actual auth errors will surface on first search
@@ -321,8 +321,7 @@ export class AIEmbeddingSearchDB {
         }
       } catch (err) {
         throw new Error(
-          `Ollama is not accessible at localhost:11434 - start Ollama to use embedding search` +
-            ` (${err instanceof Error ? err.message : String(err)})`,
+          "Start Ollama on this computer to search for related passages",
           { cause: err },
         );
       }

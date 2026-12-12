@@ -112,8 +112,8 @@ export default class NavesTopicalBiblePlugin extends Plugin {
 
     this.addVerseAction({
       id: "naves-topic",
-      name: "View verse topics (Nave's Topical Bible)",
-      description: "Find Nave topics that include this verse and open them in the command palette",
+      name: "Explore Related Subjects",
+      description: "Find passages that connect with the selected reference",
       icon: GitCompare,
       isAvailable: verseInfo => this.topicsForVerse(verseInfo.verse).length > 0,
       onTrigger: verseInfo => {
@@ -124,15 +124,11 @@ export default class NavesTopicalBiblePlugin extends Plugin {
             label: formatTopicPath(topic.path),
             action: () => this.openTopic(topic.id),
           })),
-          matches.length > 5
-            ? {
-                label: `Open all ${matches.length} Nave topics for this verse`,
-                action: () => this.openTopicsForVerse(verseInfo.verse),
-              }
-            : {
-                label: `Open command palette with Nave topics for this verse`,
-                action: () => this.openTopicsForVerse(verseInfo.verse),
-              },
+          {
+            label: "Open Matching Topics",
+            description: `${matches.length} matching ${matches.length === 1 ? "subject" : "subjects"}`,
+            action: () => this.openTopicsForVerse(verseInfo.verse),
+          },
         ]);
       },
     });
@@ -192,7 +188,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
     state: stateMapping<CommandPaletteState>,
     public plugin: NavesTopicalBiblePlugin,
   ) {
-    super(state, "Nave's Topical Bible", "Browse Nave's Topical Bible topics, subtopics, and verses");
+    super(state, "Nave's Topical Bible", "Explore nearly 20,000 subjects and subtopics");
     this.extras = van.derive(() => {
       const selectedTopicId = this.plugin.selectedTopicId.val;
       const focusedTopicIds = this.plugin.focusedTopicIds.val;
@@ -201,7 +197,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
       if (selectedTopic) {
         const items = [
           {
-            title: "Browse all Nave topics",
+            title: "Browse All Topics",
             description: "",
             click: () => {
               this.plugin.selectedTopicId.val = "";
@@ -214,7 +210,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
 
         if (selectedTopic.parentId) {
           items.push({
-            title: "Go to parent topic",
+            title: "Go to Parent Topic",
             description: "",
             click: () => {
               this.plugin.selectedTopicId.val = selectedTopic.parentId ?? "";
@@ -230,7 +226,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
       if (focusedTopicIds.length > 0) {
         return [
           {
-            title: "Browse all Nave topics",
+            title: "Browse All Topics",
             description: "",
             click: () => {
               this.plugin.focusedTopicIds.val = [];
@@ -272,7 +268,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
             } => command !== null,
           );
 
-        this.description.val = `Subtopics, related topics, and references for ${formatTopicPath(selectedTopic.path)}`;
+        this.description.val = `Find passages and references under ${formatTopicPath(selectedTopic.path)}`;
         return [
           ...getChildTopics(this.plugin.index, selectedTopic).map(topic => ({
             kind: "topic" as const,
@@ -290,7 +286,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
 
       if (focusedTopicIds.length > 0) {
         const verse = this.plugin.app.verseState.val;
-        this.description.val = `Nave topics for ${verse.toString()}`;
+        this.description.val = `Subjects connected to ${verse.toString()}`;
 
         return focusedTopicIds
           .map(topicId => this.plugin.topicById(topicId))
@@ -302,7 +298,7 @@ class NavesTopicCategory extends CommandCategory<NaveCommand> {
           }));
       }
 
-      this.description.val = "Browse Nave's Topical Bible topics, subtopics, and verses";
+      this.description.val = "Explore nearly 20,000 subjects and subtopics";
       if (!query) return [];
 
       return this.plugin.index.nodes.map(topic => ({

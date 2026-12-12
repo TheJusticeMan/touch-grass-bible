@@ -165,7 +165,7 @@ class LoadableCommandCategory<T = unknown> {
    * the navigator can still show context without eager construction.
    */
   get description() {
-    if (!this.isloaded.val) return `Load "${this.name}" to see more details`;
+    if (!this.isloaded.val) return "Open this section to see what it offers";
 
     return this.category.description.val;
   }
@@ -795,7 +795,7 @@ export class CommandPalette extends View<CommandPaletteState> {
             ? div(
                 {
                   class: "icon-button",
-                  title: "Open context menu",
+                  title: "Show Related Options",
                   onclick: e => (e.stopPropagation(), this.updateViewState(item.context?.() || {})),
                 },
                 renderIcon(ChevronRight),
@@ -831,8 +831,8 @@ export class CommandPalette extends View<CommandPaletteState> {
           {
             type: "button",
             class: "palette-menu-button icon-action",
-            title: "Open palette menu",
-            "aria-label": "Open palette menu",
+            title: "Open Menu",
+            "aria-label": "Open Menu",
             "aria-haspopup": "menu",
             onclick: (e: MouseEvent) =>
               menu(e.currentTarget as HTMLButtonElement, [
@@ -845,7 +845,7 @@ export class CommandPalette extends View<CommandPaletteState> {
                   },
                 },
                 {
-                  label: () => (this.state.expanded.val ? "Collapse" : "Expand"),
+                  label: () => `${this.state.expanded.val ? "Collapse" : "Expand"} all details`,
                   icon: this.state.expanded.val ? ChevronsDownUp : ChevronsUpDown,
                   action: () => (this.state.expanded.val = !this.state.expanded.val),
                 },

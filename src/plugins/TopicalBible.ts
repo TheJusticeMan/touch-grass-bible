@@ -41,8 +41,8 @@ export default class TopicalBiblePlugin extends Plugin {
 
     this.addVerseAction({
       id: "topic",
-      name: "View verse topics (OpenBible.info)",
-      description: "View topics associated with this verse from OpenBible.info",
+      name: "Explore Related Themes",
+      description: "Browse popular subjects and passages from OpenBible.info",
       icon: GitCompare,
       isAvailable: verseInfo => this.topics.getTopicsFromVerse(verseInfo.verse).length > 0,
       onTrigger: verseInfo => {
@@ -93,12 +93,12 @@ class topicListCategory extends CommandCategory<VerseRef | VerseRefRange | strin
     state: stateMapping<CommandPaletteState>,
     public plugin: TopicalBiblePlugin,
   ) {
-    super(state, "Topics (www.openbible.info)", "List of topics from OpenBible.info");
+    super(state, "Popular Topics", "Browse subjects from the OpenBible.info topic index");
     this.extras = van.derive(() =>
       this.plugin.topic.val
         ? [
             {
-              title: "Clear topic filter",
+              title: "Clear Topic Filter",
               description: "",
               click: () => {
                 this.plugin.topic.val = "";
@@ -115,8 +115,8 @@ class topicListCategory extends CommandCategory<VerseRef | VerseRefRange | strin
       const query = this.state.query.val.trim();
 
       this.description.val = topic
-        ? `References for ${topic.toTitleCase()} from OpenBible.info`
-        : "List of topics from OpenBible.info";
+        ? `See passages connected to ${topic.toTitleCase()}`
+        : "Explore themes and related passages";
       if (topic) return this.plugin.topics.get(topic);
       if (!query) return [];
       return this.plugin.topics.keys;
@@ -127,7 +127,7 @@ class topicListCategory extends CommandCategory<VerseRef | VerseRefRange | strin
     if (typeof command === "string") {
       return {
         title: command.toTitleCase(),
-        description: "Open this topic",
+        description: "Browse related passages",
         context: () => {
           this.plugin.topic.val = command;
           return { topCategory: TopicListCategoryID };

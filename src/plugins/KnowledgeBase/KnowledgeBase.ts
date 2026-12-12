@@ -129,7 +129,7 @@ export default class KnowledgeBasePlugin extends Plugin {
     );
     this.addVerseAction({
       id: "tag-verse",
-      name: "Bookmark verse",
+      name: "Bookmark Verse",
       icon: Bookmark,
       onTrigger: verseInfo => this.syncTopicStatus(verseInfo),
     });
@@ -220,7 +220,7 @@ export default class KnowledgeBasePlugin extends Plugin {
             ? div(
                 input({
                   class: "note-area",
-                  placeholder: "Enter topic label...",
+                  placeholder: "Enter a topic name",
                   value: () => newTopicLabel.val,
                   oninput: (event: Event) => (newTopicLabel.val = (event.target as HTMLInputElement).value),
                   onkeydown: (event: Event) => (event as KeyboardEvent).key === "Enter" && addTopicLabel(),
@@ -237,8 +237,8 @@ export default class KnowledgeBasePlugin extends Plugin {
                       0,
                     );
                   },
-                  "aria-label": "Add topic label",
-                  title: "Add topic label",
+                  "aria-label": "Add Topic Label",
+                  title: "Add Topic Label",
                 },
                 renderIcon(Plus),
               ),
@@ -360,7 +360,7 @@ class IndexView extends View {
   expandedTopics = van.state<number[][]>([]);
 
   constructor(public plugin: KnowledgeBasePlugin) {
-    super("Knowledge Base", {}, null);
+    super("Study Notes", {}, null);
   }
 
   private isPathExpanded(path: number[]): boolean {
@@ -482,7 +482,7 @@ class TopicView extends View<{ id: number }> {
   readonly cTopic: State<Topic>;
 
   constructor(public plugin: KnowledgeBasePlugin) {
-    super("Knowledge Base Topic", { id: plugin.genID() }, null);
+    super("Study Note", { id: plugin.genID() }, null);
     this.cTopic = van.derive(
       () =>
         this.plugin.topics.val.find(q => q.id === this.state.id.val) || {
@@ -519,14 +519,14 @@ class TopicView extends View<{ id: number }> {
         input({
           class: "topic-title-input",
           value: this.cTopic.val.title,
-          placeholder: "Untitled",
+          placeholder: "Enter a name",
           oninput: e => (this.cTopic.val.title.val = e.target.value),
         }),
         MarkdownEditor({ content: this.cTopic.val.content }),
         () =>
           div(
             { class: "verses" },
-            "Verses:",
+            "Verses",
             this.cTopic.val.verses.val.map(reference => {
               const text =
                 reference instanceof VerseRefRange
@@ -573,7 +573,7 @@ class TopicView extends View<{ id: number }> {
         () =>
           div(
             { class: "children" },
-            "Related Topics:",
+            "Related Topics",
             this.cTopic.val.children.val.map(childId => {
               const child = this.plugin.topics.val.find(q => q.id === childId);
               if (!child) return null;
