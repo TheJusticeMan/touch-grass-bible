@@ -219,3 +219,58 @@ export function menu(anchor: MenuAnchor, menuItems: MenuItem[] = []) {
 }
 
 export const renderIcon = (i: IconNode) => createElement(i, { "stroke-width": 1 });
+
+/**
+ * Reorder and display an array of elements
+ *
+ * @param items The state array containing the items to be reordered
+ * @param renderItem A function that renders each item with the given element props
+ * @returns A DOM element representing the reorderable list
+ *
+ * @example
+ * const testItems = van.state(["Item 1", "Item 2", "Item 3"]);
+ * van.add(
+ *   document.body,
+ *   sortableList(testItems, (elementProps, item) => div(elementProps, item)),
+ * );
+ */
+export function sortableList<T>(
+  items: State<T[]>,
+  renderItem: (item: T, index: number) => HTMLElement,
+): ChildDom {
+  const currentIndex = van.state<number>(-1);
+  return () =>
+    div(
+      { class: "reorderable-list" },
+      ...items.val.map((item, index) =>
+        div(
+          {
+            draggable: true,
+            class: currentIndex.val === index ? "drop-target" : "",
+            ondragstart: (e: DragEvent) => e.dataTransfer?.setData("text/plain", `${index}`),
+            ondragover: (e: DragEvent) => (e.preventDefault(), (currentIndex.val = index)),
+            ondrop: (e: DragEvent) => {
+              e.preventDefault();
+              currentIndex.val = -1;
+
+              const fromIndex = Number.parseInt(e.dataTransfer?.getData("text/plain") ?? "", 10);
+              if (
+                !Number.isInteger(fromIndex) ||
+                fromIndex < 0 ||
+                fromIndex >= items.val.length ||
+                fromIndex === index
+              ) {
+                return;
+              }
+
+              const newItems = [...items.val];
+              const [item] = newItems.splice(fromIndex, 1);
+              newItems.splice(index, 0, item);
+              items.val = newItems;
+            },
+          },
+          renderItem(item, index),
+        ),
+      ),
+    );
+}

@@ -5,13 +5,14 @@ import "./CommandPalette.css";
 import {
   COMMAND_PALETTE_CONFIG_NAME,
   CommandPaletteSettings,
+  DEFAULT_CATEGORY_ORDER,
   DEFAULT_COMMAND_PALETTE_SETTINGS,
 } from "./CommandPaletteSettings";
 import { touchDragger } from "./Event";
 import { highlight, HighlightRule } from "./highlighter";
 import { Platform } from "./Platform";
 import { mergeReactive, reactive, stateMapping } from "./reactive";
-import { menu, renderIcon, toggle } from "./UIComponents";
+import { menu, renderIcon, sortableList, toggle } from "./UIComponents";
 import { View } from "./Workspace";
 
 const { button, div, input, br, span } = van.tags;
@@ -175,19 +176,6 @@ class LoadableCommandCategory<T = unknown> {
   }
 }
 
-function sortPalettesByOrder(
-  palettes: LoadableCommandCategory[],
-  order: string[],
-): LoadableCommandCategory[] {
-  return [...palettes].sort((left, right) => {
-    const leftIndex = order.indexOf(left.id);
-    const rightIndex = order.indexOf(right.id);
-    const leftOrder = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
-    const rightOrder = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
-    return leftOrder - rightOrder;
-  });
-}
-
 /**
  * Singleton workspace view that hosts the app's command and navigation palette.
  *
@@ -224,18 +212,19 @@ export class CommandPalette extends View<CommandPaletteState> {
   public viewTypeId: string = "command-palette";
   /** Keep a stable singleton instance so reopening preserves existing reactivity graph. */
   public isSingleton = true;
-  /** User-visible categories. */
-  private readonly registeredPalettes: State<LoadableCommandCategory[]> = van.state([]);
+  /** unsorted palettes that are not part of the overview or regular items. */
+  private readonly unsortedPalettes: State<LoadableCommandCategory[]> = van.state([]);
+  /** Placeholder text for the search input, derived from the top category. */
+  private readonly searchPlaceholder: State<string>;
   /** Hidden categories that can still be reached by id or search. */
   private readonly registeredHiddenPalettes: State<LoadableCommandCategory[]> = van.state([]);
-  /** Prompt/confirm pseudo-category used by the palette prompt flow. */
-  private readonly promptPalette: PromptCategory;
   /** Hidden registry of executable commands exposed by the app. */
   readonly commands: Commands;
   /** Current selected index across the rendered command items. */
   selectedIndex = van.state(0);
-  private selectedItemKey = van.state<string | null>(null);
   private flatItems!: State<IndexedPaletteItem[]>;
+  /** Currently active sorting category. */
+  readonly sorting: State<CommandCategory<unknown> | null> = van.state(null);
 
   private topMenu = van.state("navigator");
 
@@ -260,22 +249,46 @@ export class CommandPalette extends View<CommandPaletteState> {
   constructor(public readonly app: App) {
     super("", { expanded: true, query: "", topCategory: "", maxItems: 15 });
 
-    const palettesById = van.derive(() => new Map(this.allPalettes.map(palette => [palette.id, palette])));
-    const overviewPalettesById = van.derive(() => new Set(this.overviewPalettes.val));
+    const sortedPalettes = van.derive(() =>
+      [...this.unsortedPalettes.val].sort((left, right) => {
+        const leftIndex = this.settings.categoryOrder.val.indexOf(left.id);
+        const rightIndex = this.settings.categoryOrder.val.indexOf(right.id);
+        const leftOrder = leftIndex === -1 ? Number.MAX_SAFE_INTEGER : leftIndex;
+        const rightOrder = rightIndex === -1 ? Number.MAX_SAFE_INTEGER : rightIndex;
+        return leftOrder - rightOrder;
+      }),
+    );
+
+    const palettesById = van.derive(
+      () =>
+        new Map(
+          [...this.unsortedPalettes.val, ...this.registeredHiddenPalettes.val]
+            .filter(p => !this.settings.disabledPalettes.val.includes(p.id))
+            .map(palette => [palette.id, palette]),
+        ),
+    );
+
+    const topCategory = van.derive(() => palettesById.val.get(this.state.topCategory.val));
 
     this.overviewItems = van.derive(() =>
-      this.buildPaletteGroups(
-        this.overviewPalettes.val
-          .map(id => palettesById.val.get(id))
-          .filter((palette): palette is LoadableCommandCategory => !!palette),
-      ),
+      Platform.isWideScreen.val
+        ? this.buildPaletteGroups(
+            [palettesById.val.get(topCategory.val?.category?.parentCategoryId ?? "navigator")].filter(
+              (palette): palette is LoadableCommandCategory => !!palette,
+            ),
+          )
+        : [],
     );
 
     this.overviewItemsCount = van.derive(
-      () => this.overviewItems.val.flatMap(group => this.getGroupItems(group)).length,
+      () => this.overviewItems.val.flatMap(group => [...group.items, ...group.extras]).length,
     );
 
-    const topCategory = van.derive(() => this.findPaletteById(this.state.topCategory.val));
+    this.searchPlaceholder = van.derive(() =>
+      topCategory.val
+        ? topCategory.val.category.searchPlaceholder || `Search ${topCategory.val.name}...`
+        : "Search...",
+    );
 
     van.derive(() => (this.topMenu.val = topCategory.val?.category?.parentCategoryId ?? "navigator"));
 
@@ -285,13 +298,8 @@ export class CommandPalette extends View<CommandPaletteState> {
           topCategory.val,
           ...(topCategory.val?.category.siblings
             ? topCategory.val.category.siblings.map(id => palettesById.val.get(id)) || []
-            : this.registeredPalettes.val.filter(
-                p => this.isCategoryEnabled(p.id) && topCategory.val?.id !== p.id,
-              )),
-        ].filter(
-          (palette): palette is LoadableCommandCategory =>
-            !!palette && !overviewPalettesById.val.has(palette.id),
-        ),
+            : sortedPalettes.val.filter(p => this.isCategoryEnabled(p.id) && topCategory.val?.id !== p.id)),
+        ].filter((palette): palette is LoadableCommandCategory => !!palette),
       ),
     );
 
@@ -299,7 +307,7 @@ export class CommandPalette extends View<CommandPaletteState> {
       const groups = [...this.overviewItems.val, ...this.regularItems.val];
       return groups.flatMap(group => {
         const occurrences = new Map<string, number>();
-        return this.getGroupItems(group).map(item => {
+        return [...group.items, ...group.extras].map(item => {
           const baseKey =
             item.key === undefined
               ? JSON.stringify(["fallback", item.title, item.description])
@@ -309,21 +317,6 @@ export class CommandPalette extends View<CommandPaletteState> {
           return { key: JSON.stringify([group.id, baseKey, occurrence]), item };
         });
       });
-    });
-
-    van.derive(() => {
-      const items = this.flatItems.val;
-      const selectedKey = this.selectedItemKey.val;
-      const selectedIndex = selectedKey ? items.findIndex(item => item.key === selectedKey) : -1;
-      if (selectedIndex >= 0) {
-        if (this.selectedIndex.val !== selectedIndex) this.selectedIndex.val = selectedIndex;
-        return;
-      }
-
-      const fallbackIndex = items.length ? Math.min(this.overviewItemsCount.val, items.length - 1) : 0;
-      if (this.selectedIndex.val !== fallbackIndex) this.selectedIndex.val = fallbackIndex;
-      const fallbackKey = items[fallbackIndex]?.key ?? null;
-      if (this.selectedItemKey.val !== fallbackKey) this.selectedItemKey.val = fallbackKey;
     });
 
     this.hoverItem = van.derive(() => this.flatItems.val[this.selectedIndex.val]?.item || null);
@@ -347,7 +340,6 @@ export class CommandPalette extends View<CommandPaletteState> {
     van.derive(() => {
       void this.state.query.val;
       void this.state.topCategory.val;
-      this.selectedItemKey.val = null;
       this.selectedIndex.val = this.overviewItemsCount.val;
       this.state.maxItems.val = 15;
     });
@@ -356,12 +348,15 @@ export class CommandPalette extends View<CommandPaletteState> {
 
     this.registerPalette({
       id: "navigator",
-      cfn: () => new NavigatorCategory(this.state, this.registeredPalettes, this),
+      cfn: () => new NavigatorCategory(this.state, sortedPalettes, this),
       hidden: true,
     });
-    this.promptPalette = new PromptCategory(this.state, this);
 
-    this.registerPalette({ id: "prompt", cfn: () => this.promptPalette, hidden: true });
+    this.registerPalette({
+      id: "prompt",
+      cfn: () => PromptCategory.getInstance(this.state, this),
+      hidden: true,
+    });
 
     this.commands = new Commands(this.state);
 
@@ -380,31 +375,6 @@ export class CommandPalette extends View<CommandPaletteState> {
         []),
       { regEXP: /\n/g, callback: () => br() },
     ]);
-
-    van.derive(() => {
-      void this.registeredPalettes.val; // Establish dependency on registeredPalettes for reactivity
-      const order = this.settings.categoryOrder.val;
-      if (!order.length) return;
-
-      const currentPalettes = this.registeredPalettes.val;
-      const sortedPalettes = sortPalettesByOrder(currentPalettes, order);
-      if (
-        JSON.stringify(sortedPalettes.map(palette => palette.id)) ===
-        JSON.stringify(currentPalettes.map(palette => palette.id))
-      )
-        return;
-
-      setTimeout(() => {
-        const latestPalettes = this.registeredPalettes.val;
-        const latestSortedPalettes = sortPalettesByOrder(latestPalettes, this.settings.categoryOrder.val);
-        if (
-          JSON.stringify(latestSortedPalettes.map(palette => palette.id)) !==
-          JSON.stringify(latestPalettes.map(palette => palette.id))
-        ) {
-          this.registeredPalettes.val = latestSortedPalettes;
-        }
-      });
-    });
   }
 
   /** Loads the persisted category order and disabled palette settings. */
@@ -458,7 +428,7 @@ export class CommandPalette extends View<CommandPaletteState> {
 
   /** Closes the palette and cancels any active prompt session. */
   close(): this {
-    this.promptPalette.cancelPrompt();
+    PromptCategory.getInstance(this.state, this).cancelPrompt();
 
     if (this.isOpen) {
       this.app.workspace.layout.removeViewInstance(this);
@@ -483,7 +453,7 @@ export class CommandPalette extends View<CommandPaletteState> {
    * @returns Promise resolving to the entered text or null when cancelled.
    */
   prompt(text: string): Promise<string | null> {
-    return this.promptPalette.prompt(text);
+    return PromptCategory.getInstance(this.state, this).prompt(text);
   }
 
   /**
@@ -496,19 +466,17 @@ export class CommandPalette extends View<CommandPaletteState> {
    * @returns Promise resolving to true when confirmed, false otherwise.
    */
   confirm(text: string): Promise<boolean> {
-    return this.promptPalette.confirm(text);
+    return PromptCategory.getInstance(this.state, this).confirm(text);
   }
 
   private selectIndex(index: number): void {
     const items = this.flatItems.val;
     if (items.length === 0) {
-      this.selectedItemKey.val = null;
       this.selectedIndex.val = 0;
       return;
     }
 
     const boundedIndex = Math.min(Math.max(0, index), items.length - 1);
-    this.selectedItemKey.val = items[boundedIndex].key;
     this.selectedIndex.val = boundedIndex;
   }
 
@@ -591,14 +559,14 @@ export class CommandPalette extends View<CommandPaletteState> {
     if (hidden) {
       this.registeredHiddenPalettes.val = [...this.registeredHiddenPalettes.val, palette];
     } else {
-      this.registeredPalettes.val = [...this.registeredPalettes.val, palette];
+      this.unsortedPalettes.val = [...this.unsortedPalettes.val, palette];
     }
     return palette as LoadableCommandCategory<T>;
   }
 
   /** Removes a category from both the visible and hidden registries. */
   unregisterPalette(id: string) {
-    const visible = this.registeredPalettes.val;
+    const visible = this.unsortedPalettes.val;
     const hidden = this.registeredHiddenPalettes.val;
     for (const palette of [...visible, ...hidden].filter(palette => palette.id === id)) {
       try {
@@ -607,7 +575,7 @@ export class CommandPalette extends View<CommandPaletteState> {
         this.app.console.error(`[CommandPalette] Failed to dispose category ${id}`, error);
       }
     }
-    this.registeredPalettes.val = visible.filter(palette => palette.id !== id);
+    this.unsortedPalettes.val = visible.filter(palette => palette.id !== id);
     this.registeredHiddenPalettes.val = hidden.filter(palette => palette.id !== id);
   }
 
@@ -639,20 +607,6 @@ export class CommandPalette extends View<CommandPaletteState> {
     this.searchInput?.focus();
   }
 
-  private get allPalettes(): LoadableCommandCategory[] {
-    return [...this.registeredPalettes.val, ...this.registeredHiddenPalettes.val].filter(p =>
-      this.isCategoryEnabled(p.id),
-    );
-  }
-
-  private findPaletteById(id: string): LoadableCommandCategory | undefined {
-    return this.allPalettes.find(palette => palette.id === id);
-  }
-
-  private getGroupItems(group: PaletteWithItems): CommandItem[] {
-    return [...group.items, ...group.extras];
-  }
-
   /**
    * Filters extra items based on the current palette search query.
    * @param items Array of command items to filter.
@@ -662,11 +616,9 @@ export class CommandPalette extends View<CommandPaletteState> {
     const query = this.state.query.val.trim().toLowerCase();
     if (!query) return items;
 
-    return items.filter(item => {
-      const title = item.title.toLowerCase();
-      const description = item.description.toLowerCase();
-      return title.includes(query) || description.includes(query);
-    });
+    return items.filter(
+      item => item.title.toLowerCase().includes(query) || item.description.toLowerCase().includes(query),
+    );
   }
 
   private buildPaletteGroups(palettes: LoadableCommandCategory[]): PaletteWithItems[] {
@@ -716,13 +668,13 @@ export class CommandPalette extends View<CommandPaletteState> {
     itemStartIndex: number,
     renderItem: (index: number, item: CommandItem, isExtra?: boolean) => HTMLDivElement,
   ): { element: HTMLDivElement; nextIndex: number } {
-    let index = itemStartIndex;
-    const groupItems = this.getGroupItems(group);
+    let nextIndex = itemStartIndex;
 
     const element = div(
       { class: "category" },
       div({ class: "category-title", onclick: () => (this.state.topCategory.val = group.id) }, group.title),
-      ...groupItems.map(item => renderItem(index++, item, group.extras.includes(item))),
+      ...group.items.map(item => renderItem(nextIndex++, item, false)),
+      ...group.extras.map(item => renderItem(nextIndex++, item, true)),
       group.status.message
         ? div(
             {
@@ -735,24 +687,7 @@ export class CommandPalette extends View<CommandPaletteState> {
         : null,
     );
 
-    return { element, nextIndex: index };
-  }
-
-  /** Chooses the search placeholder text based on the active category. */
-  private getSearchPlaceholder(): string {
-    if (this.state.topCategory.val === "prompt") {
-      return this.promptPalette.mode === "prompt"
-        ? this.promptPalette.message.val || "Enter a value..."
-        : "Enter a value to confirm...";
-    }
-
-    if (this.state.topCategory.val) {
-      const palette = this.findPaletteById(this.state.topCategory.val);
-      const paletteName = palette?.name || this.state.topCategory.val;
-      return palette?.category.searchPlaceholder || `Search ${paletteName}...`;
-    }
-
-    return "Search...";
+    return { element, nextIndex };
   }
 
   /** Blurs the search field after touch or pointer drag interactions. */
@@ -820,7 +755,7 @@ export class CommandPalette extends View<CommandPaletteState> {
       div(
         { class: "palette-search-row" },
         input({
-          placeholder: () => this.getSearchPlaceholder(),
+          placeholder: this.searchPlaceholder,
           type: "search",
           class: "palette-search",
           value: this.state.query,
@@ -863,6 +798,7 @@ export class CommandPalette extends View<CommandPaletteState> {
         { class: () => (this.state.expanded.val ? "palette-content expanded" : "palette-content") },
         () => {
           let i = 0;
+          if (this.sorting.val) return div({ class: "palette-content-over" });
           return div(
             { class: "palette-content-over" },
             ...this.overviewItems.val.map(group => {
@@ -874,6 +810,24 @@ export class CommandPalette extends View<CommandPaletteState> {
         },
         () => {
           let i = this.overviewItemsCount.val;
+          if (this.sorting.val)
+            return div(
+              {
+                class: "palette-content-main",
+              },
+              sortableList<unknown>(this.sorting.val.sorting || this.sorting.val.allItems, (item, index) =>
+                renderItem(index, this.sorting.val!.renderItem(item)),
+              ),
+              renderItem(
+                (this.sorting.val.sorting || this.sorting.val.allItems).val.length,
+                {
+                  title: "Stop sorting",
+                  description: "Click to stop sorting",
+                  click: () => ((this.sorting.val = null), false),
+                },
+                true,
+              ),
+            );
           return div(
             {
               class: "palette-content-main",
@@ -950,6 +904,8 @@ export abstract class CommandCategory<T> {
   asyncStatus = van.state<CommandCategoryStatus>({ state: "idle", message: "" });
   /** Optional sibling categories rendered alongside the current category. */
   readonly siblings?: string[];
+  /** Sorting list for this category, if applicable. */
+  sorting?: State<T[]>;
   /** parent category ID for hierarchical navigation, if applicable. */
   parentCategoryId?: string;
 
@@ -1107,6 +1063,30 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
     this.allItems = van.derive(() =>
       palettes.val.filter(palette => (palette.isloaded.val, palette.id !== "navigator")),
     );
+
+    this.extras = van.derive(() => [
+      {
+        title: "Reset Section Order",
+        description: "Restore the default layout",
+        click: () => (this.resetCategoryOrder(), false),
+      },
+      {
+        title: "Reorder Sections",
+        description: "Drag to arrange how sections appear",
+        click: () => (
+          (this.palette.sorting.val = this as CommandCategory<unknown>),
+          (this.sorting = van.state([...this.allItems.val])),
+          van.derive(
+            () =>
+              this.sorting &&
+              (this.palette.sorting.val
+                ? (this.palette.settings.categoryOrder.val = this.sorting.val.map(x => x.id))
+                : (this.sorting = undefined)),
+          ),
+          false
+        ),
+      },
+    ]);
   }
 
   /** Renders a category entry that jumps to the selected palette. */
@@ -1127,6 +1107,10 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
       }),
     };
   }
+
+  resetCategoryOrder() {
+    this.palette.settings.categoryOrder.val = DEFAULT_CATEGORY_ORDER;
+  }
 }
 
 /**
@@ -1145,6 +1129,7 @@ class NavigatorCategory extends CommandCategory<LoadableCommandCategory> {
  * @see CommandPalette.confirm
  */
 class PromptCategory extends CommandCategory<string> {
+  private static instance: PromptCategory | null = null;
   /** Prompt text shown in the palette header. */
   message = van.state("");
 
@@ -1156,16 +1141,22 @@ class PromptCategory extends CommandCategory<string> {
     wasOpen: boolean;
   } | null = null;
 
+  searchPlaceholder: string = "";
+
   siblings = [];
 
   allItems = van.state(["Ok", "Cancel"]);
   criteria: Array<(item: string) => string> = [item => item];
 
-  constructor(
+  private constructor(
     state: stateMapping<CommandPaletteState>,
     private readonly palette: CommandPalette,
   ) {
     super(state, "Prompt", "Prompt for user input");
+  }
+
+  static getInstance(state: stateMapping<CommandPaletteState>, palette: CommandPalette): PromptCategory {
+    return PromptCategory.instance || (PromptCategory.instance = new PromptCategory(state, palette));
   }
 
   get mode(): PromptMode {
@@ -1174,11 +1165,13 @@ class PromptCategory extends CommandCategory<string> {
 
   /** Starts a free-text prompt session. */
   prompt(text: string): Promise<string | null> {
+    this.searchPlaceholder = text;
     return new Promise(resolve => this.startPromptSession(text, "prompt", resolve));
   }
 
   /** Starts a confirmation session that resolves to a boolean. */
   confirm(text: string): Promise<boolean> {
+    this.searchPlaceholder = text;
     return new Promise(resolve => this.startPromptSession(text, "confirm", value => resolve(value !== null)));
   }
 
@@ -1191,6 +1184,7 @@ class PromptCategory extends CommandCategory<string> {
     mode: PromptMode,
     resolve: (value: string | null) => void,
   ): void {
+    this.searchPlaceholder = mode === "confirm" ? "Search Confirm..." : "Search Prompt...";
     this.session = {
       mode,
       previousQuery: this.state.query.val,

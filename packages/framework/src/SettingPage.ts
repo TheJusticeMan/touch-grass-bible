@@ -2,6 +2,7 @@ import { type IconNode } from "lucide";
 import van, { State } from "vanjs-core";
 import type { App } from "./App";
 import { CommandCategory, CommandItem, CommandPaletteState } from "./CommandPalette";
+import { Platform } from "./Platform";
 import type { DropdownOption } from "./UIComponents";
 import { dropdown, slider, toggle } from "./UIComponents";
 import { stateMapping } from "./reactive";
@@ -196,15 +197,18 @@ export class SettingPagePaletteCategory extends CommandCategory<SettingsEntry> {
       if (root === page) {
         this.title.val = page.label;
         this.description.val = page.description ?? "";
-        this.allItems.val = page.items && "val" in page.items ? page.items.val : page.items;
       } else {
         this.title.val = `${root.label} - ${page.label}`;
         this.description.val = `${root.description ?? ""} - ${page.description ?? ""}`;
-        this.allItems.val = [
-          { kind: "back", label: "Back" },
-          ...(page.items && "val" in page.items ? page.items.val : page.items),
-        ];
       }
+      this.allItems.val = [
+        {
+          kind: "back",
+          label: "Back",
+          description: this.page.val === this.rootpage.val ? "Return to the main menu" : "",
+        },
+        ...(page.items && "val" in page.items ? page.items.val : page.items),
+      ];
     });
   }
 
@@ -235,8 +239,12 @@ export class SettingPagePaletteCategory extends CommandCategory<SettingsEntry> {
           this.path.push(item);
           break;
         case "back":
-          this.path.pop();
-          this.page.val = this.path.at(-1) ?? this.rootpage.val;
+          if (this.page.val === this.rootpage.val) {
+            this.state.topCategory.val = "";
+          } else {
+            this.path.pop();
+            this.page.val = this.path.at(-1) ?? this.rootpage.val;
+          }
           break;
         case "setting":
           break;
@@ -278,6 +286,12 @@ export class SettingRootPageList extends CommandCategory<RootSettingPage> {
     private readonly activePage?: State<RootSettingPage>,
   ) {
     super(state, "Settings", "Customize appearance, extensions, and app preferences");
+    van.derive(
+      () =>
+        this.state.topCategory.val === SettingsCategoryID &&
+        Platform.isWideScreen.val &&
+        setTimeout(() => (this.state.topCategory.val = SettingsPageCategoryID), 0),
+    );
   }
 
   /**

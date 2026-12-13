@@ -63,7 +63,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
       name: "Strong's Definitions",
       description: "Select a numbered tag to explore its original Hebrew or Greek word and grammar",
       icon: BookOpenText,
-      onTrigger: ({ verse, element }) => this.renderVerseInfo(verse, element),
+      onTrigger: ({ verse }) => this.renderVerseInfo(verse),
     });
   }
 
@@ -88,15 +88,28 @@ export default class StrongDefinitionsPlugin extends Plugin {
     return this.definitionsPromise;
   }
 
-  private renderVerseInfo(verse: VerseRef, element: HTMLElement): void {
+  private renderVerseInfo(verse: VerseRef) {
     const isLoading = van.state(true);
     const verseText = van.state("");
     const strongNumbers = van.state<string[]>([]);
     const errorMessage = van.state("");
     const expandedTag = van.state<VerseStrongTag | null>(null);
 
-    van.add(
-      element,
+    void Promise.all([this.app.translationManager.ensureLoaded(STRONGS_TRANSLATION), this.loadDefinitions()])
+      .then(([bible]) => {
+        const text = bible.getVerseText(verse);
+        if (typeof text !== "string") {
+          throw new Error(`No Strong's text is available for ${verse.toString()}.`);
+        }
+        verseText.val = text;
+        strongNumbers.val = parseStrongNumbers(text);
+      })
+      .catch(error => {
+        errorMessage.val = "Word definitions are unavailable right now. Try again later";
+        this.console.warn("Could not load Strong's verse information:", error);
+      })
+      .finally(() => (isLoading.val = false));
+    return () =>
       section(
         { class: "strongs-lookup" },
         div({ class: "strongs-verse-heading" }, verse.toString()),
@@ -131,23 +144,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
                 : this.renderDefinitionTree(expandedTag.val.number, new Set())
               : "",
           ),
-      ),
-    );
-
-    void Promise.all([this.app.translationManager.ensureLoaded(STRONGS_TRANSLATION), this.loadDefinitions()])
-      .then(([bible]) => {
-        const text = bible.getVerseText(verse);
-        if (typeof text !== "string") {
-          throw new Error(`No Strong's text is available for ${verse.toString()}.`);
-        }
-        verseText.val = text;
-        strongNumbers.val = parseStrongNumbers(text);
-      })
-      .catch(error => {
-        errorMessage.val = "Word definitions are unavailable right now. Try again later";
-        this.console.warn("Could not load Strong's verse information:", error);
-      })
-      .finally(() => (isLoading.val = false));
+      );
   }
 
   private renderTaggedVerse(text: string, expandedTag: State<VerseStrongTag | null>): HTMLElement {
@@ -196,10 +193,7 @@ export default class StrongDefinitionsPlugin extends Plugin {
         span({ class: "strongs-definition-number" }, `(${number})`),
         span({ class: "strongs-definition-lemma" }, "Grammar Details"),
       ),
-      p(
-        { class: "strongs-definition-text" },
-        "Shows the word's grammatical form in this verse",
-      ),
+      p({ class: "strongs-definition-text" }, "Shows the word's grammatical form in this verse"),
     );
   }
 

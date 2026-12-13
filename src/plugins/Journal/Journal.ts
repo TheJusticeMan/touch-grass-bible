@@ -86,10 +86,10 @@ export default class JournalPlugin extends Plugin {
       description: "Keep this passage with your notes",
       icon: Plus,
       isAvailable: () => true,
-      onTrigger: info => {
+      onTrigger: ({ verse }) => {
         const activeView = this.app.workspace.layout.activeView.val;
         if (activeView instanceof JournalPanel) {
-          activeView.addVerseEntry(info.verse);
+          activeView.addVerseEntry(verse);
         }
       },
     });

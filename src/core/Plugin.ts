@@ -32,7 +32,7 @@ export type IconActionItem = {
    *
    * @param verseInfo - Current verse information component.
    */
-  onTrigger: (verseInfo: { verse: VerseRef; event: MouseEvent; element: HTMLElement }) => void;
+  onTrigger: (verseInfo: { verse: VerseRef; event: MouseEvent }) => void | (() => HTMLElement);
 };
 
 /**

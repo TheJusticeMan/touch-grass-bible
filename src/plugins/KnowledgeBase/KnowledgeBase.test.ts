@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { PluginMetadata } from "@touchgrass/framework";
 import type TouchGrassBibleApp from "src/main";
 import { VerseRef, VerseRefRange } from "src/models/VerseRef";
@@ -349,10 +350,29 @@ describe("KnowledgeBasePlugin - onload", () => {
   });
 });
 
+describe("KnowledgeBasePlugin verse action content", () => {
+  test("returns a view that can attach and remove the selected verse from a topic", async () => {
+    const plugin = makePlugin();
+    const verse = makeVerse("JOHN", 3, 16);
+    const topic = plugin.createTopic("Study", "");
+    const renderContent = plugin.syncTopicStatus({ verse, event: new MouseEvent("click") });
+    van.add(document.body, renderContent());
+
+    await vi.waitFor(() => expect(document.querySelector(".bookmark-not-added")?.textContent).toBe("Study"));
+    document.querySelector<HTMLButtonElement>(".bookmark-not-added")!.click();
+    await vi.waitFor(() =>
+      expect(topic.verses.val).toEqual([expect.objectContaining({ book: "JOHN", chapter: 3, verse: 16 })]),
+    );
+    expect(document.querySelector(".bookmark-added")?.textContent).toBe("Study");
+
+    document.querySelector<HTMLButtonElement>(".bookmark-added")!.click();
+    await vi.waitFor(() => expect(topic.verses.val).toEqual([]));
+  });
+});
+
 // ---------------------------------------------------------------------------
 // openView
 // ---------------------------------------------------------------------------
-
 describe("KnowledgeBasePlugin - openView", () => {
   test("calls findOrCreateViewById with the correct view type", () => {
     const app = makeApp();

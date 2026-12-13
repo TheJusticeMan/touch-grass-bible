@@ -63,8 +63,7 @@ export default class TouchGrassBibleApp extends App {
   plugins = new InternalPlugins(this);
   externalPlugins: ExternalPlugins | null = null;
   toolsAPI = new ToolsAPI();
-  private _verseActions: Map<string, IconActionItem> = new Map();
-  private verseActions: State<IconActionItem[]> = van.state([]);
+  readonly verseActions: State<IconActionItem[]> = van.state([]);
   firstLoad = true;
   readonly translationManager: TranslationManager;
   readonly verseState = this.commandPalette.useState(new VerseRef("GENESIS", 1, 1));
@@ -311,14 +310,12 @@ export default class TouchGrassBibleApp extends App {
    * };
    */
   addVerseAction(action: IconActionItem): this {
-    this._verseActions.set(action.id, action);
-    this.verseActions.val = Array.from(this._verseActions.values());
+    this.verseActions.val = [...this.verseActions.val, action];
     return this;
   }
 
   removeVerseAction(actionId: string): this {
-    this._verseActions.delete(actionId);
-    this.verseActions.val = Array.from(this._verseActions.values());
+    this.verseActions.val = [...this.verseActions.val].filter(action => action.id !== actionId);
     return this;
   }
 
@@ -328,7 +325,7 @@ export default class TouchGrassBibleApp extends App {
   }
 
   private registerWorkspaceViews() {
-    this.workspace.layout.registerView("verse-screen", () => new VerseScreen(this, this.verseActions));
+    this.workspace.layout.registerView("verse-screen", () => new VerseScreen(this));
   }
 
   private ensureMainScreenTab() {

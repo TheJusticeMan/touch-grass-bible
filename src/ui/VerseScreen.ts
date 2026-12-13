@@ -1,4 +1,3 @@
-import { IconActionItem } from "@touch-grass-bible";
 import { highlight, HighlightRule, renderIcon, State, van, View } from "@touchgrass/framework";
 import { GoToVerseCategoryID, TSKCrossRefCategoryID } from "src/plugins/categoryIDs";
 import type { TranslationManager } from "../core/TranslationManager";
@@ -62,10 +61,7 @@ export class VerseScreen extends View<VerseScreenState> {
   numberOfChaptersToLoadAtATime = 5; // when loading more chapters, load this many at a time to reduce the number of loads while scrolling
   maxChaptersToCache = 100; // the maximum number of chapters to keep in the DOM at once
 
-  constructor(
-    public app: TouchGrassBibleApp,
-    public verseActions = van.state<IconActionItem[]>([]),
-  ) {
+  constructor(public app: TouchGrassBibleApp) {
     super("Bible Reader", { verse: app.verseState.val, translation: app.translationState.val });
     this.state.verse = this.app.commandPalette.useState(this.app.verseState.val);
     this.state.translation = this.app.commandPalette.useState<translation>(this.app.translationState.val);
@@ -212,6 +208,8 @@ export class VerseScreen extends View<VerseScreenState> {
   chapter(ref: VerseRef) {
     const sameChapter = van.derive(() => this.state.verse.val.isSameChapter(ref));
 
+    const extracontent: State<(() => HTMLElement) | null> = van.state(null);
+
     return div(
       { class: () => "chapter" },
       () =>
@@ -263,7 +261,7 @@ export class VerseScreen extends View<VerseScreenState> {
                     { class: "info-container" },
                     div(
                       { class: "buttons" },
-                      this.verseActions.val
+                      this.app.verseActions.val
                         .filter(action => !action.isAvailable || action.isAvailable({ verse }))
                         .map(action =>
                           div(
@@ -272,21 +270,10 @@ export class VerseScreen extends View<VerseScreenState> {
                               title: action.name,
                               onclick: (event: MouseEvent) => {
                                 event.stopPropagation();
-                                const element = ((event.currentTarget as HTMLElement)
-                                  .closest(".info-container")
-                                  ?.querySelector(".content-placeholder") ||
-                                  event.currentTarget) as HTMLElement;
-                                element.textContent = "";
-
-                                element.focus();
-
-                                action.onTrigger({ verse, event, element });
+                                extracontent.val = action.onTrigger({ verse, event }) || null;
                                 document.body.addEventListener(
                                   "click",
-                                  (e: MouseEvent) => {
-                                    e.stopPropagation();
-                                    this.verseActions.val = [...this.verseActions.val]; // trigger reactivity to reset the buttons
-                                  },
+                                  e => (e.stopPropagation(), (extracontent.val = null)),
                                   { once: true },
                                 );
                               },
@@ -295,7 +282,10 @@ export class VerseScreen extends View<VerseScreenState> {
                           ),
                         ),
                     ),
-                    div({ class: "content-placeholder" }),
+                    div(
+                      { class: "content-placeholder" },
+                      () => extracontent.val?.() ?? div({ hidden: true }),
+                    ),
                   )
                 : div(),
           );

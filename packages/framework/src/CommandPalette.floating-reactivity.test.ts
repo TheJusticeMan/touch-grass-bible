@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { App } from "./App";
 import { CommandPalette, type Command } from "./CommandPalette";
 import { Workspace } from "./Workspace";
@@ -13,6 +13,13 @@ const MINIMAL_LAYOUT: PanelContainerSerialized = {
   size: 1,
   children: [],
 };
+
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
+});
 
 function makeCommand(overrides: Partial<Command> = {}): Command {
   return {

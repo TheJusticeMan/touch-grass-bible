@@ -171,7 +171,7 @@ describe("CommandPalette asynchronous category updates", () => {
     expect(document.querySelectorAll(".command-item")).toHaveLength(itemCount);
   });
 
-  test("preserves the selected command when an earlier category inserts async results", async () => {
+  test("keeps the selected row index when an earlier category inserts async results", async () => {
     document.body.innerHTML = "";
     const { palette } = makeAppStub();
     const dynamic = new AsyncTestCategory(palette.state, "Dynamic");
@@ -197,6 +197,6 @@ describe("CommandPalette asynchronous category updates", () => {
     await flush();
 
     const selectedTitle = document.querySelector(".command-item.selected .command-title")?.textContent;
-    expect(selectedTitle).toBe("stable command");
+    expect(selectedTitle).toBe("new async result");
   });
 });

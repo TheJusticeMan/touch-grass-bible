@@ -9,6 +9,7 @@ import {
   type CommandItem,
   type CommandPaletteState,
 } from "./CommandPalette";
+import { DEFAULT_CATEGORY_ORDER } from "./CommandPaletteSettings";
 import { Platform } from "./Platform";
 import type { stateMapping } from "./reactive";
 import { Workspace } from "./Workspace";
@@ -153,13 +154,8 @@ describe("active category rows", () => {
     expect(naves.description).toBe("Open this section to see what it offers");
   });
 
-  test("preserves palettes registered after a category sort is queued", async () => {
+  test("sorts palettes registered after category order is set", async () => {
     const { palette } = makeAppStub();
-    const pendingTimers: (() => void)[] = [];
-    vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: TimerHandler) => {
-      if (typeof callback === "function") pendingTimers.push(callback);
-      return 0 as unknown as ReturnType<typeof setTimeout>;
-    }) as typeof setTimeout);
     palette.settings.categoryOrder.val = ["second-category", "first-category", "late-category"];
     palette.registerPalette({
       id: "first-category",
@@ -170,20 +166,75 @@ describe("active category rows", () => {
       cfn: ({ state }) => new EmptyCategory(state, "Second category"),
     });
     for (let i = 0; i < 8; i++) await Promise.resolve();
-    expect(pendingTimers.length).toBeGreaterThan(0);
 
     palette.registerPalette({
       id: "late-category",
       cfn: ({ state }) => new EmptyCategory(state, "Late category"),
     });
     for (let i = 0; i < 8; i++) await Promise.resolve();
-    pendingTimers[0]();
-    for (let i = 0; i < 8; i++) await Promise.resolve();
 
     const registeredIds = (
-      palette as unknown as { registeredPalettes: { val: Array<{ id: string }> } }
-    ).registeredPalettes.val.map(category => category.id);
+      palette as unknown as { regularItems: { val: Array<{ id: string }> } }
+    ).regularItems.val.map(category => category.id);
     expect(registeredIds).toEqual(["second-category", "first-category", "late-category"]);
+  });
+
+  test("reorders registered sections and persists the new category order", async () => {
+    Platform.isWideScreen.val = true;
+    HTMLElement.prototype.scrollIntoView = vi.fn();
+    const { palette } = makeAppStub();
+    palette.registerPalette({
+      id: "first-category",
+      cfn: ({ state }) => new EmptyCategory(state, "First category"),
+    });
+    palette.registerPalette({
+      id: "second-category",
+      cfn: ({ state }) => new EmptyCategory(state, "Second category"),
+    });
+
+    palette.open({ topCategory: "navigator" });
+    await flushMicrotasks(3);
+    const reorderRow = Array.from(document.querySelectorAll<HTMLElement>(".command-item")).find(
+      item => item.querySelector(".command-title")?.textContent === "Reorder Sections",
+    );
+    expect(reorderRow).toBeDefined();
+    reorderRow!.click();
+    await flushMicrotasks(3);
+
+    const transfer = {
+      value: "",
+      setData(_type: string, value: string) {
+        this.value = value;
+      },
+      getData() {
+        return this.value;
+      },
+    } as DataTransfer;
+    const first = document.querySelector<HTMLElement>(".reorderable-list > div")!;
+    const second = document.querySelectorAll<HTMLElement>(".reorderable-list > div")[1];
+    const dragStart = new Event("dragstart", { bubbles: true }) as DragEvent;
+    Object.defineProperty(dragStart, "dataTransfer", { value: transfer });
+    first.dispatchEvent(dragStart);
+    const drop = new Event("drop", { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(drop, "dataTransfer", { value: transfer });
+    second.dispatchEvent(drop);
+
+    await flushMicrotasks(3);
+    expect(palette.settings.categoryOrder.val).toEqual(["second-category", "first-category"]);
+
+    const stopRow = Array.from(document.querySelectorAll<HTMLElement>(".command-item")).find(
+      item => item.querySelector(".command-title")?.textContent === "Stop sorting",
+    );
+    stopRow?.click();
+    await flushMicrotasks(2);
+    expect(palette.sorting.val).toBeNull();
+
+    const resetRow = Array.from(document.querySelectorAll<HTMLElement>(".command-item")).find(
+      item => item.querySelector(".command-title")?.textContent === "Reset Section Order",
+    );
+    resetRow?.click();
+    await flushMicrotasks(2);
+    expect(palette.settings.categoryOrder.val).toEqual(DEFAULT_CATEGORY_ORDER);
   });
 
   test("shows categories registered after the navigator has mounted", async () => {

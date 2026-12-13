@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import van from "vanjs-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dropdown, menu } from "./UIComponents";
+import { dropdown, menu, sortableList } from "./UIComponents";
 
 const choices = [
   { label: "Nano", value: "gpt-4.1-nano" },
@@ -107,6 +107,42 @@ describe("menu", () => {
     const menuElement = document.querySelector<HTMLElement>(".context-menu");
     expect(menuElement).not.toBeNull();
     await vi.waitFor(() => expect(menuElement?.style.getPropertyValue("--menu-x")).toBe("132px"));
+  });
+});
+
+describe("sortableList", () => {
+  it("reorders reactive items from drag-and-drop events", async () => {
+    const items = van.state(["Alpha", "Beta", "Gamma"]);
+    const list = sortableList(items, item => {
+      const row = document.createElement("span");
+      row.textContent = item;
+      return row;
+    });
+    van.add(document.body, list);
+
+    const getRows = () =>
+      Array.from(document.querySelectorAll(".reorderable-list > div"), row => row.textContent);
+    expect(getRows()).toEqual(["Alpha", "Beta", "Gamma"]);
+
+    const transfer = {
+      value: "",
+      setData(_type: string, value: string) {
+        this.value = value;
+      },
+      getData() {
+        return this.value;
+      },
+    } as DataTransfer;
+    const dragStart = new Event("dragstart", { bubbles: true }) as DragEvent;
+    Object.defineProperty(dragStart, "dataTransfer", { value: transfer });
+    document.querySelector(".reorderable-list > div")!.dispatchEvent(dragStart);
+
+    const drop = new Event("drop", { bubbles: true, cancelable: true }) as DragEvent;
+    Object.defineProperty(drop, "dataTransfer", { value: transfer });
+    document.querySelectorAll(".reorderable-list > div")[2].dispatchEvent(drop);
+
+    await vi.waitFor(() => expect(getRows()).toEqual(["Beta", "Gamma", "Alpha"]));
+    expect(items.val).toEqual(["Beta", "Gamma", "Alpha"]);
   });
 });
 

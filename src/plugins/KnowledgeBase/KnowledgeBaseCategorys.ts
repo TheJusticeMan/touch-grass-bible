@@ -116,7 +116,7 @@ export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange>
     super(state, "Active Topic", "Review and update the passages saved here");
     this.extras = van.derive(() => [
       {
-        title: "Edit Topic",
+        title: "Edit List",
         description: "",
         click: () => (
           (this.isediting.val = !this.isediting.val),
@@ -125,7 +125,7 @@ export class VerseListCategory extends CommandCategory<VerseRef | VerseRefRange>
         ),
       },
       {
-        title: "Open Current Topic",
+        title: "Open List in Editor",
         description: "",
         click: () => (this.plugin.openView({ topic: this.plugin.currentTopic.val.id }), true),
       },

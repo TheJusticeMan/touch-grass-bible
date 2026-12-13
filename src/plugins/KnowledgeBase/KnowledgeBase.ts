@@ -135,7 +135,7 @@ export default class KnowledgeBasePlugin extends Plugin {
     });
   }
 
-  syncTopicStatus(verseInfo: { verse: VerseRef; event: Event; element: HTMLElement }) {
+  syncTopicStatus(verseInfo: { verse: VerseRef; event: Event }) {
     const usedTopics = van.state(
       this.realTopics.val.filter(topic =>
         topic.verses.val.some(reference => referenceContainsVerse(reference, verseInfo.verse)),
@@ -198,8 +198,7 @@ export default class KnowledgeBasePlugin extends Plugin {
       window.setTimeout(refreshUsedTopics, 0);
     };
 
-    van.add(
-      verseInfo.element,
+    return () =>
       div(
         { onclick: (e: Event) => e.stopPropagation() },
         () =>
@@ -230,10 +229,11 @@ export default class KnowledgeBasePlugin extends Plugin {
             : button(
                 {
                   class: "icon-button",
-                  onclick: () => {
+                  onclick: (event: MouseEvent) => {
                     isAddingTopic.val = true;
+                    const element = (event.currentTarget as HTMLElement)?.closest(".info-container");
                     window.setTimeout(
-                      () => verseInfo.element.querySelector<HTMLInputElement>(".note-area")?.focus(),
+                      () => element?.querySelector<HTMLInputElement>(".note-area")?.focus(),
                       0,
                     );
                   },
@@ -266,8 +266,7 @@ export default class KnowledgeBasePlugin extends Plugin {
             ),
           );
         },
-      ),
-    );
+      );
   }
 
   genID() {

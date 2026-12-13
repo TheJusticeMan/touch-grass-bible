@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { van } from "@touchgrass/framework";
 import { describe, expect, it, vi } from "vitest";
 import type TouchGrassBibleApp from "../../main";
 import { BibleRuntime } from "../../models/BibleRuntime";
@@ -78,6 +79,20 @@ const manifest = {
   version: "1.0.0",
 };
 
+function renderVerseActionResult(
+  action: { onTrigger: (verseInfo: { verse: VerseRef; event: MouseEvent }) => void | (() => HTMLElement) },
+  verse: VerseRef,
+  element: HTMLElement,
+) {
+  const content = action.onTrigger({
+    verse,
+    event: new MouseEvent("click"),
+  });
+  if (typeof content === "function") {
+    van.add(element, content());
+  }
+}
+
 describe("Strong's definitions", () => {
   it("parses unique Hebrew and Greek numbers, including parenthesized morphology tags", () => {
     expect(parseStrongNumbers("God{H430} created{H1254}{(H8804)} and{H430} loved{G25}{(G5656)}")).toEqual([
@@ -126,11 +141,7 @@ describe("Strong's definitions", () => {
     const action = addVerseAction.mock.calls[0][0];
     const element = document.createElement("div");
     document.body.append(element);
-    action.onTrigger({
-      verse: new VerseRef("GENESIS", 1, 1),
-      event: new MouseEvent("click"),
-      element,
-    });
+    renderVerseActionResult(action, new VerseRef("GENESIS", 1, 1), element);
     await vi.waitFor(() => expect(element.querySelectorAll(".strongs-inline-reference")).toHaveLength(2));
     expect(
       Array.from(element.querySelectorAll<HTMLButtonElement>(".strongs-inline-reference"), button => [
@@ -196,11 +207,7 @@ describe("Strong's definitions", () => {
 
     const element = document.createElement("div");
     document.body.append(element);
-    addVerseAction.mock.calls[0][0].onTrigger({
-      verse: new VerseRef("GENESIS", 1, 1),
-      event: new MouseEvent("click"),
-      element,
-    });
+    renderVerseActionResult(addVerseAction.mock.calls[0][0], new VerseRef("GENESIS", 1, 1), element);
 
     await vi.waitFor(() =>
       expect(element.querySelector(".strongs-lookup-error")?.textContent).toContain(
