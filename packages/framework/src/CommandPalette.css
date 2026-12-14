@@ -89,6 +89,19 @@
       display: block;
     }
 
+    .reorderable-list {
+      .drop-target {
+        transition:
+          transform 0.15s ease,
+          box-shadow 0.15s ease;
+
+        &.active {
+          box-shadow: 0 -4px 8px var(--color-accent);
+          transform: translateY(10%);
+        }
+      }
+    }
+
     .category:last-child {
       height: 101%;
     }

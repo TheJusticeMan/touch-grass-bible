@@ -1,4 +1,5 @@
 import { highlight, HighlightRule, renderIcon, State, van, View } from "@touchgrass/framework";
+import { Menu } from "lucide";
 import { GoToVerseCategoryID, TSKCrossRefCategoryID } from "src/plugins/categoryIDs";
 import type { TranslationManager } from "../core/TranslationManager";
 import TouchGrassBibleApp from "../main";
@@ -86,7 +87,7 @@ export class VerseScreen extends View<VerseScreenState> {
     this.scrollBubbleLifecycle = new ScrollBubbleLifecycle(
       this.state.verse,
       this.app.translationManager,
-      () => this.state.translation.val,
+      this.state.translation,
     );
 
     const listen = () => {
@@ -391,7 +392,7 @@ class ScrollBubbleLifecycle {
   constructor(
     private verse: State<VerseRef>,
     private translations: TranslationManager,
-    private getTranslation: () => translation,
+    private translation: State<translation>,
     private hideDelayMs = 3000,
     private mountTarget: HTMLElement = document.body,
   ) {}
@@ -434,8 +435,7 @@ class ScrollBubbleLifecycle {
     return div(
       {
         class: "scroll-bubble",
-        style: () =>
-          `top: ${10 + this.translations.getDistance(dragVerse.val, this.getTranslation()) * 80}vh`,
+        style: () => `top: ${10 + this.translations.getDistance(dragVerse.val, this.translation.val) * 80}vh`,
         onpointerdown: (e: PointerEvent) => {
           e.stopPropagation();
           e.preventDefault();
@@ -467,7 +467,7 @@ class ScrollBubbleLifecycle {
           const distance =
             0.5 + sectionPositions.reduce((acc, newVal, idx) => acc + (newVal || 0) / Math.pow(4, idx), 0);
 
-          const position = this.translations.getReferenceAtDistance(distance, this.getTranslation());
+          const position = this.translations.getReferenceAtDistance(distance, this.translation.val);
           dragVerse.val = new VerseRef(position.book, position.chapter, 1);
         },
         onpointerup: (e: PointerEvent) => {
@@ -491,18 +491,7 @@ class ScrollBubbleLifecycle {
           this.isHolding.val = false;
         },
       },
-      span(
-        {
-          class: () =>
-            this.isHolding.val ? "scroll-bubble-label scroll-bubble-label-visible" : "scroll-bubble-label",
-        },
-        () => dragVerse.val.toString(),
-      ),
-      span({
-        class: "scroll-bubble-handle",
-        "aria-hidden": "true",
-        dataset: () => !this.isHolding.val && (dragVerse.val = this.verse.val),
-      }),
+      () => (this.isHolding.val ? dragVerse.val.toString() : renderIcon(Menu)),
     );
   }
 }

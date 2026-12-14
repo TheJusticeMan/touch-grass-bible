@@ -223,7 +223,7 @@ describe("active category rows", () => {
     expect(palette.settings.categoryOrder.val).toEqual(["second-category", "first-category"]);
 
     const stopRow = Array.from(document.querySelectorAll<HTMLElement>(".command-item")).find(
-      item => item.querySelector(".command-title")?.textContent === "Stop sorting",
+      item => item.querySelector(".command-title")?.textContent === "End Reordering",
     );
     stopRow?.click();
     await flushMicrotasks(2);

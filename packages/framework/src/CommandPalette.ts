@@ -821,8 +821,8 @@ export class CommandPalette extends View<CommandPaletteState> {
               renderItem(
                 (this.sorting.val.sorting || this.sorting.val.allItems).val.length,
                 {
-                  title: "Stop sorting",
-                  description: "Click to stop sorting",
+                  title: "End Reordering",
+                  description: "Click to end reordering",
                   click: () => ((this.sorting.val = null), false),
                 },
                 true,

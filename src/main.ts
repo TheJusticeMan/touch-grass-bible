@@ -284,15 +284,14 @@ export default class TouchGrassBibleApp extends App {
         },
       },
     );
-    await this.plugins.load();
+
+    void this.plugins.load();
 
     if (__ENABLE_EXTERNAL_PLUGINS__) {
       this.externalPlugins = new ExternalPlugins(this);
       await this.externalPlugins.load();
       await this.externalPlugins.loadAll();
     }
-
-    document.getElementById("loadingScreen")?.remove();
   }
 
   /**

@@ -24,8 +24,7 @@ if (!["electron", "capacitor"].includes(buildTarget)) {
 function getBuildMetadata() {
   return {
     name: "Touch Grass Bible",
-    description:
-      "Stay grounded in God's Word while exploring Scripture with helpful study tools",
+    description: "Stay grounded in God's Word while exploring Scripture with helpful study tools",
     version: targetVersion,
     build: new Date().toISOString(),
     author: "Justice Vellacott",

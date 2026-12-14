@@ -245,8 +245,7 @@ export function createBibleSearchTool(
         },
       },
     },
-    getActivityText: args =>
-      `Searching the Bible for ${args.query} in ${args.translation || "KJV"}`,
+    getActivityText: args => `Searching the Bible for ${args.query} in ${args.translation || "KJV"}`,
     execute: async args => {
       const { code, bible } = await loadTranslation(context, args.translation, "KJV");
       const query = args.query.trim();

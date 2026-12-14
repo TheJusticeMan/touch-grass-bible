@@ -137,6 +137,7 @@ abstract class App {
       await this.onload();
     } finally {
       requestAnimationFrame(() => {
+        document.getElementById("loadingScreen")?.remove();
         document.body.classList.remove("appstart");
         document.body.classList.add("ready");
       });

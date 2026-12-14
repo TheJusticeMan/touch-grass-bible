@@ -67,7 +67,9 @@ export function createBibleGetCrossReferencesTool(
     },
     getActivityText: args => {
       const [bookCode, chapterText, verseText] = args.osis.trim().split(".");
-      const book = VerseRef.BookShortNames.find(candidate => candidate.toLowerCase() === bookCode?.toLowerCase());
+      const book = VerseRef.BookShortNames.find(
+        candidate => candidate.toLowerCase() === bookCode?.toLowerCase(),
+      );
       return book
         ? `Finding related passages for ${book} ${chapterText}:${verseText} in ${
             args.translation || translationContext.defaultTranslation()

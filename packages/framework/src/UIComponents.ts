@@ -239,6 +239,7 @@ export function sortableList<T>(
   renderItem: (item: T, index: number) => HTMLElement,
 ): ChildDom {
   const currentIndex = van.state<number>(-1);
+
   return () =>
     div(
       { class: "reorderable-list" },
@@ -246,11 +247,12 @@ export function sortableList<T>(
         div(
           {
             draggable: true,
-            class: currentIndex.val === index ? "drop-target" : "",
+            class: () => (currentIndex.val === index ? "drop-target active" : "drop-target"),
             ondragstart: (e: DragEvent) => e.dataTransfer?.setData("text/plain", `${index}`),
             ondragover: (e: DragEvent) => (e.preventDefault(), (currentIndex.val = index)),
             ondrop: (e: DragEvent) => {
               e.preventDefault();
+
               currentIndex.val = -1;
 
               const fromIndex = Number.parseInt(e.dataTransfer?.getData("text/plain") ?? "", 10);
@@ -268,6 +270,7 @@ export function sortableList<T>(
               newItems.splice(index, 0, item);
               items.val = newItems;
             },
+            ondragend: () => (currentIndex.val = -1),
           },
           renderItem(item, index),
         ),

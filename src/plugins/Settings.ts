@@ -122,7 +122,9 @@ export default class SettingsPlugin extends Plugin {
               label: "Remove Add-On",
               description: `Installed as ${displayName}. Choose it again to restore it`,
               click: async () => {
-                const confirmed = await this.app.commandPalette.confirm(`Remove ${displayName} from this app?`);
+                const confirmed = await this.app.commandPalette.confirm(
+                  `Remove ${displayName} from this app?`,
+                );
                 if (!confirmed) return;
                 try {
                   await this.app.externalPlugins!.uninstallPlugin(filename);
