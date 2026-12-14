@@ -3,7 +3,7 @@ import { VerseRef } from "src/models/VerseRef";
 import { AICategoryID } from "src/plugins/categoryIDs";
 import type AIPlugin from "./AI";
 import { AISettingsID } from "./AI";
-import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
+import { AIEmbeddingSearchDB, fitEmbeddingDimensions } from "./AIEmbeddingSearchDB";
 
 type EmbeddingSearchCommand = { type: "query"; query: string } | { type: "hit"; hit: EmbeddingSearchHit };
 
@@ -40,6 +40,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
   private lastQuery = van.state("");
   private lastResults = van.state<EmbeddingSearchHit[]>([]);
   private resultsQuery = van.state("");
+  private lastSearchConfig = "";
   private searchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -71,6 +72,23 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
 
     van.derive(() => {
       this.requestSearch(this.state.query.val.trim());
+    });
+
+    van.derive(() => {
+      const config = [
+        this.plugin.settings.aiEmbeddingSearchModel.val,
+        this.plugin.settings.aiEmbeddingSearchDimensions.val,
+        this.plugin.settings.aiEmbeddingSearchMaxResults.val,
+        this.plugin.settings.aiEmbeddingSearchMinMatchPercent.val,
+      ].join(":");
+      if (config === this.lastSearchConfig) return;
+      this.lastSearchConfig = config;
+
+      const query = this.state.query.val.trim();
+      if (!query) return;
+      this.resultsQuery.val = "";
+      this.lastResults.val = [];
+      this.requestSearch(query, true);
     });
 
     this.allItems = van.derive(() => {
@@ -177,15 +195,29 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
 
     const result = await this.runAsyncLatest(
       async signal => {
-        const isReady = await this.dbService.initialize(this.plugin.settings.aiApiKey.val);
+        const apiKey = this.plugin.settings.aiApiKey.val;
+        const modelPreference = this.plugin.settings.aiEmbeddingSearchModel.val;
+        const requestedDimensions = this.plugin.settings.aiEmbeddingSearchDimensions.val;
+        const isReady = await this.dbService.initialize(apiKey, modelPreference, requestedDimensions);
         if (!isReady) {
           throw new Error(this.dbService.errorMessage || "Embedding database failed to initialize");
         }
         if (signal.aborted) return [];
 
-        const queryEmbedding = await this.embedQuery(query, signal);
+        const dimensions = this.dbService.sourceDimensions;
+        if (!dimensions) throw new Error("The selected embedding index has no dimensions");
+        const queryEmbedding = await this.embedQuery(query, signal, dimensions, requestedDimensions > 0);
         if (signal.aborted) return [];
-        const hits = await this.dbService.searchByEmbedding(queryEmbedding, 8, 0.2);
+        const maxResults = this.plugin.settings.aiEmbeddingSearchMaxResults.val;
+        const minMatchPercent = this.plugin.settings.aiEmbeddingSearchMinMatchPercent.val;
+        const hits = await this.dbService.searchByEmbedding(
+          queryEmbedding,
+          maxResults,
+          minMatchPercent / 100,
+          apiKey,
+          modelPreference,
+          requestedDimensions,
+        );
 
         return hits
           .map(hit => {
@@ -225,20 +257,49 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     if (result.status === "error") this.lastQuery.val = query;
   }
 
-  private async embedQuery(query: string, signal: AbortSignal): Promise<number[]> {
+  private async embedQuery(
+    query: string,
+    signal: AbortSignal,
+    dimensions: number,
+    requestReducedDimensions: boolean,
+  ): Promise<number[]> {
     if (this.dbService.sourceProvider === "openai") {
-      return this.embedQueryOpenAI(query, this.dbService.sourceModel || "text-embedding-3-small", signal);
+      return this.embedQueryOpenAI(
+        query,
+        this.dbService.sourceModel || "text-embedding-3-small",
+        signal,
+        dimensions,
+        requestReducedDimensions,
+      );
     }
     if (this.dbService.sourceProvider === "ollama") {
-      return this.embedQueryOllama(query, this.dbService.sourceModel || "nomic-embed-text", signal);
+      return this.embedQueryOllama(
+        query,
+        this.dbService.sourceModel || "nomic-embed-text",
+        signal,
+        dimensions,
+        requestReducedDimensions,
+      );
     }
     if (this.plugin.settings.aiApiKey.val) {
-      return this.embedQueryOpenAI(query, "text-embedding-3-small", signal);
+      return this.embedQueryOpenAI(
+        query,
+        "text-embedding-3-small",
+        signal,
+        dimensions,
+        requestReducedDimensions,
+      );
     }
-    return this.embedQueryOllama(query, "nomic-embed-text", signal);
+    return this.embedQueryOllama(query, "nomic-embed-text", signal, dimensions, requestReducedDimensions);
   }
 
-  private async embedQueryOpenAI(query: string, model: string, signal: AbortSignal): Promise<number[]> {
+  private async embedQueryOpenAI(
+    query: string,
+    model: string,
+    signal: AbortSignal,
+    dimensions: number,
+    requestReducedDimensions: boolean,
+  ): Promise<number[]> {
     if (!this.plugin.settings.aiApiKey.val) {
       throw new Error("Add your AI provider's API key to search passages");
     }
@@ -256,6 +317,7 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
       body: JSON.stringify({
         model,
         input: query,
+        ...(requestReducedDimensions && model.startsWith("text-embedding-3") ? { dimensions } : {}),
       }),
       signal,
     });
@@ -271,18 +333,25 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
     if (!embedding || !Array.isArray(embedding)) {
       throw new Error("OpenAI embedding response missing vector data");
     }
-    return embedding;
+    return fitEmbeddingDimensions(embedding, dimensions);
   }
 
-  private async embedQueryOllama(query: string, model: string, signal: AbortSignal): Promise<number[]> {
-    const response = await fetch("http://localhost:11434/api/embeddings", {
+  private async embedQueryOllama(
+    query: string,
+    model: string,
+    signal: AbortSignal,
+    dimensions: number,
+    requestReducedDimensions: boolean,
+  ): Promise<number[]> {
+    const response = await fetch("http://localhost:11434/api/embed", {
       method: "POST",
       headers: {
         "content-type": "application/json",
       },
       body: JSON.stringify({
         model,
-        prompt: query,
+        input: query,
+        ...(requestReducedDimensions ? { dimensions } : {}),
       }),
       signal,
     });
@@ -291,10 +360,11 @@ export class AIEmbeddingSearchCategory extends CommandCategory<EmbeddingSearchCo
       throw new Error(`Ollama embedding error: ${response.status} ${response.statusText}`);
     }
 
-    const data = (await response.json()) as { embedding?: number[] };
-    if (!data.embedding || !Array.isArray(data.embedding)) {
-      throw new Error("Ollama embedding response missing vector data");
+    const data = (await response.json()) as { embeddings?: number[][] };
+    const embedding = data.embeddings?.[0];
+    if (!embedding || !Array.isArray(embedding)) {
+      throw new Error("Ollama embedding response missing embeddings[0]");
     }
-    return data.embedding;
+    return fitEmbeddingDimensions(embedding, dimensions);
   }
 }

@@ -49,6 +49,7 @@ describe("AIEmbeddingSearchCategory async results", () => {
       errorMessage: "",
       sourceProvider: "ollama",
       sourceModel: "nomic-embed-text",
+      sourceDimensions: 1,
       searchByEmbedding: vi.fn(() => (searchCount++ === 0 ? oldSearch.promise : newSearch.promise)),
     } as unknown as AIEmbeddingSearchDB;
     const fetchSignals: AbortSignal[] = [];
@@ -56,16 +57,22 @@ describe("AIEmbeddingSearchCategory async results", () => {
       "fetch",
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
         fetchSignals.push(init?.signal as AbortSignal);
-        const body = JSON.parse(String(init?.body)) as { prompt: string };
+        const body = JSON.parse(String(init?.body)) as { input: string };
         return {
           ok: true,
-          json: async () => ({ embedding: [body.prompt === "old query" ? 1 : 2] }),
+          json: async () => ({ embeddings: [[body.input === "old query" ? 1 : 2]] }),
         } as Response;
       }),
     );
 
     const plugin = {
-      settings: { aiApiKey: "" },
+      settings: {
+        aiApiKey: van.state(""),
+        aiEmbeddingSearchModel: van.state("auto"),
+        aiEmbeddingSearchDimensions: van.state(256),
+        aiEmbeddingSearchMaxResults: van.state(8),
+        aiEmbeddingSearchMinMatchPercent: van.state(20),
+      },
       chat: { endpoint: "http://localhost:1234/v1/chat/completions" },
       app: { verseState: { val: new VerseRef("GENESIS", 1, 1) } },
     } as unknown as AIPlugin;
@@ -112,9 +119,73 @@ describe("AIEmbeddingSearchCategory async results", () => {
     expect(category.asyncStatus.val.state).toBe("success");
   });
 
+  test("uses the configured model, dimensions, result count, and minimum match strength", async () => {
+    vi.useFakeTimers();
+    const embeddingRequests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const dbService = {
+      initialize: vi.fn().mockResolvedValue(true),
+      errorMessage: "",
+      sourceProvider: "ollama",
+      sourceModel: "nomic-embed-text",
+      sourceDimensions: 2,
+      searchByEmbedding: vi.fn().mockResolvedValue([]),
+    } as unknown as AIEmbeddingSearchDB;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        embeddingRequests.push({
+          url: String(input),
+          body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        });
+        return {
+          ok: true,
+          json: async () => ({ embeddings: [[0.3, 0.7]] }),
+        } as Response;
+      }),
+    );
+    const plugin = {
+      settings: {
+        aiApiKey: van.state(""),
+        aiEmbeddingSearchModel: van.state("ollama:nomic-embed-text"),
+        aiEmbeddingSearchDimensions: van.state(2),
+        aiEmbeddingSearchMaxResults: van.state(12),
+        aiEmbeddingSearchMinMatchPercent: van.state(35),
+      },
+      chat: { endpoint: "http://localhost:1234/v1/chat/completions" },
+      app: { verseState: { val: new VerseRef("GENESIS", 1, 1) } },
+    } as unknown as AIPlugin;
+    const category = new AIEmbeddingSearchCategory(makeState(), plugin, dbService);
+
+    category.state.query.val = "grace and mercy";
+    await vi.advanceTimersByTimeAsync(250);
+    await flushMicrotasks();
+
+    expect(dbService.initialize).toHaveBeenCalledWith("", "ollama:nomic-embed-text", 2);
+    expect(embeddingRequests).toEqual([
+      {
+        url: "http://localhost:11434/api/embed",
+        body: { model: "nomic-embed-text", input: "grace and mercy", dimensions: 2 },
+      },
+    ]);
+    expect(dbService.searchByEmbedding).toHaveBeenCalledWith(
+      [0.3939192985791677, 0.9191450300180579],
+      12,
+      0.35,
+      "",
+      "ollama:nomic-embed-text",
+      2,
+    );
+  });
+
   test("shows a readable match-strength percentage on passage results", () => {
     const plugin = {
-      settings: { aiApiKey: van.state("") },
+      settings: {
+        aiApiKey: van.state(""),
+        aiEmbeddingSearchModel: van.state("auto"),
+        aiEmbeddingSearchDimensions: van.state(256),
+        aiEmbeddingSearchMaxResults: van.state(8),
+        aiEmbeddingSearchMinMatchPercent: van.state(20),
+      },
       app: {
         verseState: { val: new VerseRef("GENESIS", 1, 1) },
         settingsUI: { openPage: vi.fn() },
@@ -139,7 +210,13 @@ describe("AIEmbeddingSearchCategory async results", () => {
       errorMessage: guidance,
     } as unknown as AIEmbeddingSearchDB;
     const plugin = {
-      settings: { aiApiKey: van.state("") },
+      settings: {
+        aiApiKey: van.state(""),
+        aiEmbeddingSearchModel: van.state("auto"),
+        aiEmbeddingSearchDimensions: van.state(256),
+        aiEmbeddingSearchMaxResults: van.state(8),
+        aiEmbeddingSearchMinMatchPercent: van.state(20),
+      },
       app: {
         verseState: { val: new VerseRef("GENESIS", 1, 1) },
         settingsUI: { openPage: vi.fn() },
@@ -156,7 +233,13 @@ describe("AIEmbeddingSearchCategory async results", () => {
 
   test("explains the AI options needed to set up passage search", () => {
     const plugin = {
-      settings: { aiApiKey: van.state("") },
+      settings: {
+        aiApiKey: van.state(""),
+        aiEmbeddingSearchModel: van.state("auto"),
+        aiEmbeddingSearchDimensions: van.state(256),
+        aiEmbeddingSearchMaxResults: van.state(8),
+        aiEmbeddingSearchMinMatchPercent: van.state(20),
+      },
       app: {
         verseState: { val: new VerseRef("GENESIS", 1, 1) },
         settingsUI: { openPage: vi.fn() },

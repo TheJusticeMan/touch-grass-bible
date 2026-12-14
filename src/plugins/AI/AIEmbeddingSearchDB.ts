@@ -48,9 +48,45 @@ type SearchHitDoc = {
 type ManifestEntry = {
   provider: "openai" | "ollama";
   model: string;
+  dimensions?: number;
   metaUrl: string;
   binUrl: string;
 };
+
+export type EmbeddingModelOption = {
+  label: string;
+  value: string;
+};
+
+export const AUTO_EMBEDDING_MODEL = "auto";
+export const DEFAULT_EMBEDDING_DIMENSIONS = 256;
+
+export function embeddingModelValue(provider: ManifestEntry["provider"], model: string): string {
+  return `${provider}:${model.trim()}`;
+}
+
+export function fitEmbeddingDimensions(embedding: number[], dimensions: number): number[] {
+  if (!Number.isInteger(dimensions) || dimensions < 1) {
+    throw new Error("Embedding dimensions must be a positive integer");
+  }
+  if (embedding.length < dimensions) {
+    throw new Error(
+      `The embedding model returned ${embedding.length} dimensions; ${dimensions} are required`,
+    );
+  }
+
+  const output = embedding.slice(0, dimensions);
+  let norm = 0;
+  for (const value of output) {
+    if (!Number.isFinite(value)) throw new Error("The embedding contains a non-finite value");
+    norm += value * value;
+  }
+  norm = Math.sqrt(norm);
+  if (norm > 0) {
+    for (let index = 0; index < output.length; index += 1) output[index] /= norm;
+  }
+  return output;
+}
 
 const MANIFEST_URLS = [
   "/assets/bible-embeddings-manifest.json",
@@ -166,9 +202,14 @@ export class AIEmbeddingSearchDB {
 
   private db: Awaited<ReturnType<typeof create>> | null = null;
   private initPromise: Promise<boolean> | null = null;
+  private initModelPreference: string | null = null;
+  private initDimensionsPreference: number | null = null;
+  private dbModelPreference: string | null = null;
+  private dbDimensionsPreference: number | null = null;
   private lastError = "";
   private provider: "openai" | "ollama" | null = null;
   private model: string | null = null;
+  private dimensions: number | null = null;
 
   get errorMessage(): string {
     return this.lastError;
@@ -182,13 +223,69 @@ export class AIEmbeddingSearchDB {
     return this.model;
   }
 
+  get sourceDimensions(): number | null {
+    return this.dimensions;
+  }
+
   get isReady(): boolean {
     return this.db !== null;
   }
 
-  async initialize(apiKey?: string): Promise<boolean> {
-    if (this.db) return true;
-    if (this.initPromise) return this.initPromise;
+  async getAvailableModels(): Promise<EmbeddingModelOption[]> {
+    const manifest = await this.fetchManifest();
+    if (!manifest || !Array.isArray(manifest.databases)) return [];
+
+    const options = new Map<string, EmbeddingModelOption>();
+    for (const entry of manifest.databases) {
+      if (
+        !entry ||
+        (entry.provider !== "openai" && entry.provider !== "ollama") ||
+        typeof entry.model !== "string" ||
+        !entry.model.trim()
+      ) {
+        continue;
+      }
+      const model = entry.model.trim();
+      const value = embeddingModelValue(entry.provider, model);
+      options.set(value, { label: `${model} (${entry.provider})`, value });
+    }
+    return Array.from(options.values());
+  }
+
+  async initialize(
+    apiKey?: string,
+    modelPreference = AUTO_EMBEDDING_MODEL,
+    requestedDimensions = DEFAULT_EMBEDDING_DIMENSIONS,
+  ): Promise<boolean> {
+    if (!Number.isInteger(requestedDimensions) || requestedDimensions < 0 || requestedDimensions > 4096) {
+      this.lastError = "Embedding dimensions must be an integer from 0 to 4096";
+      return false;
+    }
+    if (
+      this.db &&
+      this.dbModelPreference === modelPreference &&
+      this.dbDimensionsPreference === requestedDimensions
+    ) {
+      return true;
+    }
+    if (this.initPromise) {
+      const pending = this.initPromise;
+      if (
+        this.initModelPreference === modelPreference &&
+        this.initDimensionsPreference === requestedDimensions
+      ) {
+        return pending;
+      }
+      await pending;
+      return this.initialize(apiKey, modelPreference, requestedDimensions);
+    }
+
+    this.db = null;
+    this.dbModelPreference = null;
+    this.dbDimensionsPreference = null;
+    this.provider = null;
+    this.model = null;
+    this.dimensions = null;
 
     const promise = (async () => {
       try {
@@ -202,7 +299,12 @@ export class AIEmbeddingSearchDB {
         };
 
         if (manifest && manifest.databases.length > 0) {
-          const selected = await this.selectBestEntry(manifest.databases, apiKey);
+          const selected = await this.selectBestEntry(
+            manifest.databases,
+            apiKey,
+            modelPreference,
+            requestedDimensions,
+          );
           const loaded = await this.loadBinaryEmbeddings(selected.metaUrl, selected.binUrl);
           if (!loaded) {
             throw new Error(`Failed to load embedding database for ${selected.provider}/${selected.model}`);
@@ -211,11 +313,25 @@ export class AIEmbeddingSearchDB {
         } else {
           // No manifest - fall back to hardcoded URL discovery
           embeddingsData = await this.loadEmbeddings();
+          if (
+            modelPreference !== AUTO_EMBEDDING_MODEL &&
+            embeddingModelValue(embeddingsData.provider, embeddingsData.model) !== modelPreference
+          ) {
+            throw new Error("The selected embedding model is not available in the installed index");
+          }
           await this.probeEmbeddingEndpoint(embeddingsData.provider, apiKey);
+        }
+
+        const indexDimensions = embeddingsData.dimensions;
+        const effectiveDimensions =
+          requestedDimensions > 0 ? Math.min(requestedDimensions, indexDimensions) : indexDimensions;
+        if (!Number.isInteger(effectiveDimensions) || effectiveDimensions < 1) {
+          throw new Error("The installed embedding index has invalid dimensions");
         }
 
         this.provider = embeddingsData.provider;
         this.model = embeddingsData.model;
+        this.dimensions = effectiveDimensions;
 
         this.db = await create({
           schema: {
@@ -223,7 +339,7 @@ export class AIEmbeddingSearchDB {
             book: "string",
             chapter: "number",
             verse: "number",
-            embedding: `vector[${embeddingsData.dimensions}]`,
+            embedding: `vector[${effectiveDimensions}]`,
           },
         });
 
@@ -232,21 +348,37 @@ export class AIEmbeddingSearchDB {
           book: verse.book,
           chapter: verse.chapter,
           verse: verse.verse,
-          embedding: parseEmbedding(verse.embedding),
+          embedding: fitEmbeddingDimensions(parseEmbedding(verse.embedding), effectiveDimensions),
         }));
         await insertMultiple(this.db, versesForInsert);
 
+        this.dbModelPreference = modelPreference;
+        this.dbDimensionsPreference = requestedDimensions;
         this.lastError = "";
         return true;
-      } catch {
-        this.lastError = "Passage search is unavailable. Check your settings and try again";
-        this.initPromise = null; // allow retry after fixing the issue (e.g. adding API key or starting Ollama)
+      } catch (error) {
+        this.db = null;
+        this.provider = null;
+        this.model = null;
+        this.dimensions = null;
+        this.lastError =
+          error instanceof Error
+            ? error.message
+            : "Passage search is unavailable. Check your settings and try again";
         return false;
       }
     })();
 
     this.initPromise = promise;
-    return promise;
+    this.initModelPreference = modelPreference;
+    this.initDimensionsPreference = requestedDimensions;
+    const result = await promise;
+    if (this.initPromise === promise) {
+      this.initPromise = null;
+      this.initModelPreference = null;
+      this.initDimensionsPreference = null;
+    }
+    return result;
   }
 
   private async fetchManifest(): Promise<{ databases: ManifestEntry[] } | null> {
@@ -256,7 +388,10 @@ export class AIEmbeddingSearchDB {
       try {
         const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
         if (!response.ok) continue;
-        return (await response.json()) as { databases: ManifestEntry[] };
+        const payload = (await response.json()) as { databases?: unknown };
+        if (Array.isArray(payload.databases)) {
+          return { databases: payload.databases as ManifestEntry[] };
+        }
       } catch {
         continue;
       }
@@ -283,30 +418,75 @@ export class AIEmbeddingSearchDB {
   }
 
   /** Picks the best accessible entry from the manifest; prefers OpenAI when API key is provided. */
-  private async selectBestEntry(entries: ManifestEntry[], apiKey?: string): Promise<ManifestEntry> {
-    const results = await Promise.all(entries.map(e => this.probeEntry(e, apiKey)));
-    const accessible = entries.filter((_, i) => results[i]);
+  private async selectBestEntry(
+    entries: ManifestEntry[],
+    apiKey?: string,
+    modelPreference = AUTO_EMBEDDING_MODEL,
+    requestedDimensions = DEFAULT_EMBEDDING_DIMENSIONS,
+  ): Promise<ManifestEntry> {
+    const candidates =
+      modelPreference === AUTO_EMBEDDING_MODEL
+        ? entries
+        : entries.filter(entry => embeddingModelValue(entry.provider, entry.model) === modelPreference);
+    if (candidates.length === 0) {
+      throw new Error("The selected embedding model is not available in the installed index");
+    }
+
+    const providerResults = await Promise.all(
+      Array.from(new Set(candidates.map(entry => entry.provider))).map(
+        async provider =>
+          [
+            provider,
+            await this.probeEntry(
+              candidates.find(entry => entry.provider === provider)!,
+              apiKey,
+            ),
+          ] as const,
+      ),
+    );
+    const accessible = candidates.filter(
+      entry => providerResults.find(([provider]) => provider === entry.provider)?.[1],
+    );
 
     if (accessible.length === 0) {
-      const providers = [...new Set(entries.map(e => e.provider))];
+      const providers = [...new Set(candidates.map(entry => entry.provider))];
       const messages: string[] = [];
       if (providers.includes("openai")) messages.push("add your AI provider's API key");
       if (providers.includes("ollama")) messages.push("start Ollama on this computer");
       throw new Error(`Passage search is unavailable. To use it, ${messages.join(" or ")}`);
     }
 
-    // Prefer OpenAI if key is set and an OpenAI DB is available
-    const openaiEntry = accessible.find(e => e.provider === "openai");
-    if (openaiEntry && apiKey) return openaiEntry;
-    return accessible[0];
+    // Prefer OpenAI if key is set and an OpenAI database is available.
+    const openaiEntries = apiKey ? accessible.filter(entry => entry.provider === "openai") : [];
+    const preferredEntries = openaiEntries.length > 0 ? openaiEntries : accessible;
+    const preferredModel = preferredEntries[0];
+    const modelVariants = preferredEntries.filter(
+      entry => entry.provider === preferredModel.provider && entry.model === preferredModel.model,
+    );
+    const entriesWithDimensions = modelVariants.filter(
+      entry => Number.isInteger(entry.dimensions) && (entry.dimensions as number) > 0,
+    );
+    if (entriesWithDimensions.length === 0) return preferredEntries[0];
+
+    const candidatesForDimensions =
+      requestedDimensions > 0
+        ? entriesWithDimensions.filter(entry => (entry.dimensions as number) >= requestedDimensions)
+        : [];
+    if (candidatesForDimensions.length > 0) {
+      return candidatesForDimensions.reduce((best, entry) =>
+        (entry.dimensions as number) < (best.dimensions as number) ? entry : best,
+      );
+    }
+
+    return entriesWithDimensions.reduce((best, entry) =>
+      (entry.dimensions as number) > (best.dimensions as number) ? entry : best,
+    );
   }
 
   private async probeEmbeddingEndpoint(provider: "openai" | "ollama", apiKey?: string): Promise<void> {
     if (provider === "openai") {
       if (!apiKey) {
-        throw new Error(
-          "Add your AI provider's API key to search passages",
-        );
+        throw new Error("Add your AI provider's API key to search passages");
       }
       return; // key present - actual auth errors will surface on first search
     }
@@ -320,10 +500,7 @@ export class AIEmbeddingSearchDB {
           throw new Error(`server responded with ${response.status} ${response.statusText}`);
         }
       } catch (err) {
-        throw new Error(
-          "Start Ollama on this computer to search for related passages",
-          { cause: err },
-        );
+        throw new Error("Start Ollama on this computer to search for related passages", { cause: err });
       }
     }
   }
@@ -332,8 +509,15 @@ export class AIEmbeddingSearchDB {
     queryEmbedding: number[],
     limit = 8,
     similarity = 0.2,
+    apiKey?: string,
+    modelPreference?: string,
+    requestedDimensions?: number,
   ): Promise<Array<{ score: number; document: SearchHitDoc }>> {
-    const initialized = await this.initialize();
+    const initialized = await this.initialize(
+      apiKey,
+      modelPreference ?? this.dbModelPreference ?? AUTO_EMBEDDING_MODEL,
+      requestedDimensions ?? this.dbDimensionsPreference ?? DEFAULT_EMBEDDING_DIMENSIONS,
+    );
     if (!initialized || !this.db) {
       throw new Error(this.lastError || "Embedding database is not initialized");
     }

@@ -10,8 +10,9 @@
  *   npm run generate:chapter-embeddings
  *
  * Env overrides:
- *   OLLAMA_URL          Ollama endpoint       (default: http://localhost:11434/api/embeddings)
+ *   OLLAMA_URL          Ollama endpoint       (default: http://localhost:11434/api/embed)
  *   OLLAMA_MODEL        model name            (default: qwen3-embedding:0.6b)
+ *   EMBED_DIMENSIONS    output vector size     (default: 256, 0 uses the model default)
  *   EMBED_TRANSLATION_PATH  KJV source JSON   (default: data/translations/KJV.json)
  *   EMBED_QUANT_SCALE   quantization scale    (default: 10000)
  *   EMBED_OUTPUT_META   output .meta.json     (default: processing/bible-chapter-embeddings.{slug}.meta.json)
@@ -20,6 +21,7 @@
 
 import { readFileSync, writeFileSync } from "fs";
 import type { DataBibleTranslationFile } from "../../src/models/DataTypes";
+import { embeddingAssetBaseName } from "./embedding-output-paths";
 
 type BibleData = DataBibleTranslationFile;
 
@@ -32,19 +34,17 @@ type EmbeddingMetaOutput = {
   translation?: string;
 };
 
-const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434/api/embeddings";
+const OLLAMA_URL = process.env.OLLAMA_URL ?? "http://localhost:11434/api/embed";
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL ?? "qwen3-embedding:0.6b";
+const EMBED_DIMENSIONS = Number(process.env.EMBED_DIMENSIONS ?? "256");
 const EMBED_TRANSLATION_PATH = process.env.EMBED_TRANSLATION_PATH ?? "data/translations/KJV.json";
 const EMBED_QUANT_SCALE = Math.max(
   1,
   Math.min(32767, parseInt(process.env.EMBED_QUANT_SCALE ?? "10000", 10) || 10000),
 );
 
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+if (!Number.isInteger(EMBED_DIMENSIONS) || EMBED_DIMENSIONS < 0 || EMBED_DIMENSIONS > 4096) {
+  throw new Error("EMBED_DIMENSIONS must be an integer from 0 to 4096 (0 uses the model default)");
 }
 
 function resolveTranslationCode(path: string): string {
@@ -193,7 +193,11 @@ async function embedChapter(text: string): Promise<number[]> {
   const response = await fetch(OLLAMA_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: OLLAMA_MODEL, prompt: text }),
+    body: JSON.stringify({
+      model: OLLAMA_MODEL,
+      input: text,
+      ...(EMBED_DIMENSIONS > 0 ? { dimensions: EMBED_DIMENSIONS } : {}),
+    }),
   });
 
   if (!response.ok) {
@@ -201,11 +205,15 @@ async function embedChapter(text: string): Promise<number[]> {
     throw new Error(`Ollama embedding request failed: ${response.status} ${response.statusText} ${body}`);
   }
 
-  const payload = (await response.json()) as { embedding?: number[] };
-  if (!payload.embedding || !Array.isArray(payload.embedding)) {
-    throw new Error("Ollama embedding response missing embedding");
+  const payload = (await response.json()) as { embeddings?: number[][] };
+  const embedding = payload.embeddings?.[0];
+  if (!embedding || !Array.isArray(embedding)) {
+    throw new Error("Ollama embedding response missing embeddings[0]");
   }
-  return payload.embedding;
+  if (EMBED_DIMENSIONS > 0 && embedding.length < EMBED_DIMENSIONS) {
+    throw new Error(`Ollama returned ${embedding.length} dimensions; ${EMBED_DIMENSIONS} were requested`);
+  }
+  return EMBED_DIMENSIONS > 0 ? embedding.slice(0, EMBED_DIMENSIONS) : embedding;
 }
 
 async function embedTextWithFallback(
@@ -267,9 +275,9 @@ function formatDuration(totalSeconds: number): string {
 }
 
 async function run(): Promise<void> {
-  const slug = `ollama.${slugify(OLLAMA_MODEL)}`;
-  const META_PATH = process.env.EMBED_OUTPUT_META ?? `processing/bible-chapter-embeddings.${slug}.meta.json`;
-  const BIN_PATH = process.env.EMBED_OUTPUT_BIN ?? `processing/bible-chapter-embeddings.${slug}.bin`;
+  const baseName = embeddingAssetBaseName("chapter", "ollama", OLLAMA_MODEL, EMBED_DIMENSIONS);
+  const META_PATH = process.env.EMBED_OUTPUT_META ?? `processing/${baseName}.meta.json`;
+  const BIN_PATH = process.env.EMBED_OUTPUT_BIN ?? `processing/${baseName}.bin`;
 
   const translationCode = resolveTranslationCode(EMBED_TRANSLATION_PATH);
 

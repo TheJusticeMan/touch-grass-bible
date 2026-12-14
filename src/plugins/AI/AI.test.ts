@@ -13,6 +13,7 @@ import { ToolsAPI } from "../../core/ToolsAPI";
 import type TouchGrassBibleApp from "../../main";
 import { AICategoryID } from "../categoryIDs";
 import AIPlugin, { AISettingsID } from "./AI";
+import { AIChatViewID } from "./AIChatView";
 
 type AICommandPaletteRegistration = {
   id: string;
@@ -401,5 +402,116 @@ describe("AI settings page", () => {
     openSettings?.click?.();
     expect(app.settingsUI.openPage).toHaveBeenCalledWith(AISettingsID);
     expect(palette.extras.val.some(item => item.title === "Set AI model")).toBe(false);
+  });
+
+  it("adds persisted, bounded controls for embedding search", async () => {
+    const { app, rootSettingPages } = makeAIApp();
+    vi.mocked(app.files.loadConfigObject).mockResolvedValueOnce({
+      aiEmbeddingSearchDimensions: 5000,
+      aiEmbeddingSearchMaxResults: 60,
+      aiEmbeddingSearchMinMatchPercent: -10,
+    });
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce({
+      ok: true,
+      json: vi.fn().mockResolvedValue({
+        databases: [
+          {
+            provider: "openai",
+            model: "text-embedding-3-small",
+            metaUrl: "/assets/openai.meta.json",
+            binUrl: "/assets/openai.bin",
+          },
+        ],
+      }),
+    } as unknown as Response);
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+
+    const rootPage = rootSettingPages.val.find(candidate => candidate.label === "Assistant");
+    expect(rootPage).toBeDefined();
+    const embeddingPage = pageItems(rootPage!).find(
+      item => item.kind === "page" && item.label === "Embedding Search",
+    );
+    expect(embeddingPage?.kind).toBe("page");
+    if (!embeddingPage || embeddingPage.kind !== "page") throw new Error("Missing embedding search settings");
+
+    const embeddingItems = pageItems(embeddingPage);
+    const embeddingModel = setting(embeddingItems, "Embedding Model");
+    const dimensions = setting(embeddingItems, "Embedding Dimensions");
+    const maxResults = setting(embeddingItems, "Maximum Passages");
+    const minMatch = setting(embeddingItems, "Minimum Match Strength");
+    expect(embeddingModel.type).toBe("select");
+    expect(dimensions.type).toBe("number");
+    expect(
+      embeddingModel.type === "select" && embeddingModel.options.some(option => option.value === "auto"),
+    ).toBe(true);
+    expect(maxResults.type).toBe("number");
+    expect(minMatch.type).toBe("range");
+    expect(minMatch.type === "range" && [minMatch.min, minMatch.max]).toEqual([0, 100]);
+    expect(plugin.settings.aiEmbeddingSearchDimensions.val).toBe(4096);
+    expect(plugin.settings.aiEmbeddingSearchMaxResults.val).toBe(50);
+    expect(plugin.settings.aiEmbeddingSearchMinMatchPercent.val).toBe(0);
+
+    const settingsCategory = new SettingPagePaletteCategory(makeState(), van.state(rootPage!));
+    const refreshModels = embeddingItems.find(
+      item => item.kind === "action" && item.label === "Refresh Indexed Embedding Models",
+    );
+    if (refreshModels?.kind === "action") refreshModels.click();
+    await vi.waitFor(() => {
+      const updatedModel = setting(pageItems(embeddingPage), "Embedding Model");
+      expect(
+        updatedModel.type === "select" &&
+          updatedModel.options.some(option => option.value === "openai:text-embedding-3-small"),
+      ).toBe(true);
+    });
+
+    settingsCategory.renderItem(embeddingPage).click?.();
+    const updatedEmbeddingModel = setting(pageItems(embeddingPage), "Embedding Model");
+    const embeddingModelControl = settingsCategory.renderItem(updatedEmbeddingModel)
+      .extras as HTMLSelectElement;
+    const dimensionsControl = settingsCategory.renderItem(dimensions).extras as HTMLInputElement;
+    const maxResultsControl = settingsCategory.renderItem(maxResults).extras as HTMLInputElement;
+    const minMatchControl = settingsCategory.renderItem(minMatch).extras as HTMLInputElement;
+    embeddingModelControl.value = "openai:text-embedding-3-small";
+    embeddingModelControl.dispatchEvent(new Event("change", { bubbles: true }));
+    dimensionsControl.value = "384";
+    dimensionsControl.dispatchEvent(new Event("change", { bubbles: true }));
+    maxResultsControl.value = "16";
+    maxResultsControl.dispatchEvent(new Event("change", { bubbles: true }));
+    minMatchControl.value = "35";
+    minMatchControl.dispatchEvent(new Event("change", { bubbles: true }));
+
+    await vi.waitFor(() => {
+      expect(plugin.settings.aiEmbeddingSearchDimensions.val).toBe(384);
+      expect(plugin.settings.aiEmbeddingSearchMaxResults.val).toBe(16);
+      expect(plugin.settings.aiEmbeddingSearchMinMatchPercent.val).toBe(35);
+      expect(plugin.settings.aiEmbeddingSearchModel.val).toBe("openai:text-embedding-3-small");
+      expect(app.files.saveConfigObject).toHaveBeenCalledWith(
+        "ai",
+        expect.objectContaining({
+          aiEmbeddingSearchMaxResults: 16,
+          aiEmbeddingSearchMinMatchPercent: 35,
+          aiEmbeddingSearchModel: "openai:text-embedding-3-small",
+          aiEmbeddingSearchDimensions: 384,
+        }),
+      );
+    });
+  });
+
+  it("does not register or expose the retired AI study view", async () => {
+    const { app, registerPalette } = makeAIApp();
+    const plugin = new AIPlugin(app, aiManifest);
+    await plugin.onload();
+
+    const registeredViews = vi.mocked(app.workspace.layout.registerView);
+    expect(registeredViews.mock.calls.map(([id]) => id)).toEqual([AIChatViewID]);
+
+    const registration = registerPalette.mock.calls
+      .map(([value]) => value)
+      .find(value => value.id === AICategoryID);
+    expect(registration).toBeDefined();
+    const palette = registration!.cfn({ id: AICategoryID, state: makeState() });
+    expect(palette.extras.val.some(item => item.title === "Create Study Notes")).toBe(false);
+    expect(palette.extras.val.some(item => item.title === "Open Study Chat")).toBe(true);
   });
 });

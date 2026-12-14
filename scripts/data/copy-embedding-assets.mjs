@@ -52,6 +52,7 @@ if (existsSync(sourceDir)) {
         JSON.stringify({
           provider: meta.provider,
           model: meta.model,
+          dimensions: meta.dimensions,
           metaUrl: `/assets/${file}`,
           binUrl: `/assets/${baseName}.bin`,
         }),

@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from "fs";
 import type { DataBibleTranslationFile } from "../../src/models/DataTypes";
+import { embeddingAssetBaseName } from "./embedding-output-paths";
 
 type Provider = "openai" | "ollama";
 type BibleData = DataBibleTranslationFile;
@@ -21,19 +22,11 @@ type EmbeddingProvider = {
 const EMBED_PROVIDER = (process.env.EMBED_PROVIDER || "ollama").toLowerCase() as Provider;
 const EMBED_TRANSLATION_PATH = process.env.EMBED_TRANSLATION_PATH || "data/translations/KJV.json";
 
-/** Lower-cases and replaces non-alphanumeric runs with "-" to produce safe filenames */
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
-
 function resolveOutputPaths(provider: EmbeddingProvider): { metaPath: string; binPath: string } {
-  const slug = `${provider.provider}.${slugify(provider.model)}`;
+  const baseName = embeddingAssetBaseName("verse", provider.provider, provider.model, EMBED_DIMENSIONS);
   return {
-    metaPath: process.env.EMBED_OUTPUT_META_PATH || `processing/bible-embeddings.${slug}.meta.json`,
-    binPath: process.env.EMBED_OUTPUT_BIN_PATH || `processing/bible-embeddings.${slug}.bin`,
+    metaPath: process.env.EMBED_OUTPUT_META_PATH || `processing/${baseName}.meta.json`,
+    binPath: process.env.EMBED_OUTPUT_BIN_PATH || `processing/${baseName}.bin`,
   };
 }
 
@@ -49,12 +42,17 @@ const OPENAI_BASE_URL = (process.env.OPENAI_BASE_URL || "https://api.openai.com/
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "text-embedding-3-small";
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || "";
 
-const OLLAMA_URL = process.env.OLLAMA_URL || "http://localhost:11434/api/embeddings";
+const OLLAMA_URL = process.env.OLLAMA_URL || "http://localhost:11434/api/embed";
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "nomic-embed-text";
+const EMBED_DIMENSIONS = Number(process.env.EMBED_DIMENSIONS ?? "256");
 const EMBED_QUANT_SCALE = Math.max(
   1,
   Math.min(32767, parseInt(process.env.EMBED_QUANT_SCALE || "10000", 10) || 10000),
 );
+
+if (!Number.isInteger(EMBED_DIMENSIONS) || EMBED_DIMENSIONS < 0 || EMBED_DIMENSIONS > 4096) {
+  throw new Error("EMBED_DIMENSIONS must be an integer from 0 to 4096 (0 uses the model default)");
+}
 
 function createOpenAIProvider(): EmbeddingProvider {
   if (!OPENAI_API_KEY) {
@@ -74,6 +72,9 @@ function createOpenAIProvider(): EmbeddingProvider {
         body: JSON.stringify({
           model: OPENAI_MODEL,
           input,
+          ...(EMBED_DIMENSIONS > 0 && OPENAI_MODEL.startsWith("text-embedding-3")
+            ? { dimensions: EMBED_DIMENSIONS }
+            : {}),
         }),
       });
 
@@ -107,7 +108,8 @@ function createOllamaProvider(): EmbeddingProvider {
         },
         body: JSON.stringify({
           model: OLLAMA_MODEL,
-          prompt: input,
+          input,
+          ...(EMBED_DIMENSIONS > 0 ? { dimensions: EMBED_DIMENSIONS } : {}),
         }),
       });
 
@@ -116,11 +118,12 @@ function createOllamaProvider(): EmbeddingProvider {
         throw new Error(`Ollama embedding request failed: ${response.status} ${response.statusText} ${body}`);
       }
 
-      const payload = (await response.json()) as { embedding?: number[] };
-      if (!payload.embedding || !Array.isArray(payload.embedding)) {
-        throw new Error("Ollama embedding response missing embedding");
+      const payload = (await response.json()) as { embeddings?: number[][] };
+      const embedding = payload.embeddings?.[0];
+      if (!embedding || !Array.isArray(embedding)) {
+        throw new Error("Ollama embedding response missing embeddings[0]");
       }
-      return payload.embedding;
+      return embedding;
     },
   };
 }
@@ -156,6 +159,24 @@ function flattenBible(
   }
 
   return rows;
+}
+
+function fitEmbeddingDimensions(embedding: number[], dimensions: number): number[] {
+  if (dimensions === 0) return embedding;
+  if (embedding.length < dimensions) {
+    throw new Error(
+      `The embedding model returned ${embedding.length} dimensions; ${dimensions} were requested`,
+    );
+  }
+
+  const output = embedding.slice(0, dimensions);
+  let norm = 0;
+  for (const value of output) norm += value * value;
+  norm = Math.sqrt(norm);
+  if (norm > 0) {
+    for (let index = 0; index < output.length; index += 1) output[index] /= norm;
+  }
+  return output;
 }
 
 function quantizeEmbedding(embedding: number[], scale: number): Int16Array {
@@ -202,7 +223,7 @@ async function run(): Promise<void> {
 
   for (let i = 0; i < verses.length; i++) {
     const current = verses[i];
-    const embedding = await provider.embed(current.text);
+    const embedding = fitEmbeddingDimensions(await provider.embed(current.text), EMBED_DIMENSIONS);
     if (!dimensions) {
       dimensions = embedding.length;
     }

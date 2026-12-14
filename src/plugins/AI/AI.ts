@@ -3,7 +3,6 @@ import {
   CommandCategory,
   CommandItem,
   CommandPaletteState,
-  View,
   mergeReactive,
   reactive,
   stateMapping,
@@ -11,63 +10,16 @@ import {
 } from "@touchgrass/framework";
 import Plugin from "../../core/Plugin";
 import { getToolDisplayName } from "../../core/ToolsAPI";
-import { VerseRef, VerseRefRange } from "../../models/VerseRef";
-import KnowledgeBasePlugin from "../KnowledgeBase";
-import TSK from "../TSK";
+import { VerseRef } from "../../models/VerseRef";
 import { AICategoryID, AIEmbeddingSearchCategoryID } from "../categoryIDs";
 import { RequestHandler } from "./AIChat";
 import { AIChatView, AIChatViewID } from "./AIChatView";
 import { AIEmbeddingSearchCategory } from "./AIEmbeddingSearch";
-import { AIEmbeddingSearchDB } from "./AIEmbeddingSearchDB";
-
-const { div, button, textarea, h3, ul, li, p, input, label } = van.tags;
-
-const AIStudyViewID = "ai-study-assistant";
-
-const QUESTION_STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "are",
-  "as",
-  "at",
-  "be",
-  "by",
-  "for",
-  "from",
-  "how",
-  "i",
-  "in",
-  "is",
-  "it",
-  "me",
-  "my",
-  "of",
-  "on",
-  "or",
-  "that",
-  "the",
-  "this",
-  "to",
-  "was",
-  "what",
-  "when",
-  "where",
-  "who",
-  "why",
-  "with",
-  "you",
-  "your",
-]);
-
-type StudyBuildResult = {
-  question: string;
-  primaryVerses: VerseRef[];
-  crossReferences: VerseRefRange[];
-  knowledgeBaseTopicId: number | null;
-  knowledgeBaseTopicTitle: string | null;
-  usedLLMSifting: boolean;
-};
+import {
+  AIEmbeddingSearchDB,
+  AUTO_EMBEDDING_MODEL,
+  DEFAULT_EMBEDDING_DIMENSIONS,
+} from "./AIEmbeddingSearchDB";
 
 type VerseScoreMatch = {
   verse: VerseRef;
@@ -95,6 +47,10 @@ interface AIPluginSettings {
   aiModel: string;
   aiMaxTokens: number;
   aiMaxToolRounds: number;
+  aiEmbeddingSearchModel: string;
+  aiEmbeddingSearchDimensions: number;
+  aiEmbeddingSearchMaxResults: number;
+  aiEmbeddingSearchMinMatchPercent: number;
   aiTrustedTools: string[];
   aiTrustAllTools: boolean;
 }
@@ -105,12 +61,21 @@ const defaultAISettings: AIPluginSettings = {
   aiModel: "gpt-4.1-nano",
   aiMaxTokens: 2000,
   aiMaxToolRounds: 16,
+  aiEmbeddingSearchModel: AUTO_EMBEDDING_MODEL,
+  aiEmbeddingSearchDimensions: DEFAULT_EMBEDDING_DIMENSIONS,
+  aiEmbeddingSearchMaxResults: 8,
+  aiEmbeddingSearchMinMatchPercent: 20,
   aiTrustedTools: [],
   aiTrustAllTools: false,
 };
 
 function normalizeNonNegativeInteger(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.floor(value) : fallback;
+}
+
+function normalizeBoundedInteger(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.floor(value)));
 }
 
 const AI_MODEL_PRESETS = ["gpt-4.1-nano", "gpt-4.1-mini", "gpt-4.1", "gpt-6-luna"].map(model => ({
@@ -196,13 +161,11 @@ export const AIPluginID = "ai";
 export const AISettingsID = "ai-settings";
 
 /**
- * Coordinates AI chat, tool permissions, study generation, and semantic search.
+ * Coordinates AI chat, tool permissions, and semantic search.
  *
  * The plugin loads provider/model and trust settings, registers the assistant
- * palette and AI views, exposes the embedding-search category, and adds a
- * contextual verse action. Study generation starts with local verse scoring,
- * can optionally sift candidates through the configured model, and adds
- * cross-references when TSK+ is available.
+ * palette and chat view, exposes the embedding-search category, and adds a
+ * contextual verse action.
  *
  * @remarks
  * Tool execution is guarded by per-call confirmation unless a tool identifier
@@ -212,7 +175,6 @@ export const AISettingsID = "ai-settings";
  *
  * @see AICommandPalette
  * @see AIChatView
- * @see AIStudyView
  * @see AIEmbeddingSearchCategory
  */
 export default class AIPlugin extends Plugin {
@@ -224,6 +186,9 @@ export default class AIPlugin extends Plugin {
   private modelRequestController?: AbortController;
   private lastModelFetchConfig = "";
   private settingsError = van.state("");
+  private availableEmbeddingModels = van.state<DropdownOption[]>([]);
+  private embeddingModelsLoading = van.state(false);
+  private embeddingModelsError = van.state("");
   private lastValidEndpoint = defaultAISettings.aiEndpoint;
   private pendingEndpointRollback = false;
   chat = new RequestHandler(this.app.toolsAPI, {
@@ -255,6 +220,28 @@ export default class AIPlugin extends Plugin {
           : defaultAISettings.aiModel,
       aiMaxTokens: normalizeNonNegativeInteger(saved.aiMaxTokens, defaultAISettings.aiMaxTokens),
       aiMaxToolRounds: normalizeNonNegativeInteger(saved.aiMaxToolRounds, defaultAISettings.aiMaxToolRounds),
+      aiEmbeddingSearchModel:
+        typeof saved.aiEmbeddingSearchModel === "string" && saved.aiEmbeddingSearchModel.trim()
+          ? saved.aiEmbeddingSearchModel.trim()
+          : AUTO_EMBEDDING_MODEL,
+      aiEmbeddingSearchDimensions: normalizeBoundedInteger(
+        saved.aiEmbeddingSearchDimensions,
+        0,
+        4096,
+        defaultAISettings.aiEmbeddingSearchDimensions,
+      ),
+      aiEmbeddingSearchMaxResults: normalizeBoundedInteger(
+        saved.aiEmbeddingSearchMaxResults,
+        1,
+        50,
+        defaultAISettings.aiEmbeddingSearchMaxResults,
+      ),
+      aiEmbeddingSearchMinMatchPercent: normalizeBoundedInteger(
+        saved.aiEmbeddingSearchMinMatchPercent,
+        0,
+        100,
+        defaultAISettings.aiEmbeddingSearchMinMatchPercent,
+      ),
       aiTrustedTools: Array.isArray(saved.aiTrustedTools)
         ? Array.from(new Set(saved.aiTrustedTools.filter((name): name is string => typeof name === "string")))
         : [],
@@ -265,6 +252,31 @@ export default class AIPlugin extends Plugin {
       const value = this.settings.aiMaxTokens.val;
       const normalized = normalizeNonNegativeInteger(value, defaultAISettings.aiMaxTokens);
       if (value !== normalized) this.settings.aiMaxTokens.val = normalized;
+    });
+    van.derive(() => {
+      const value = this.settings.aiEmbeddingSearchDimensions.val;
+      const normalized = normalizeBoundedInteger(
+        value,
+        0,
+        4096,
+        defaultAISettings.aiEmbeddingSearchDimensions,
+      );
+      if (value !== normalized) this.settings.aiEmbeddingSearchDimensions.val = normalized;
+    });
+    van.derive(() => {
+      const value = this.settings.aiEmbeddingSearchMaxResults.val;
+      const normalized = normalizeBoundedInteger(value, 1, 50, defaultAISettings.aiEmbeddingSearchMaxResults);
+      if (value !== normalized) this.settings.aiEmbeddingSearchMaxResults.val = normalized;
+    });
+    van.derive(() => {
+      const value = this.settings.aiEmbeddingSearchMinMatchPercent.val;
+      const normalized = normalizeBoundedInteger(
+        value,
+        0,
+        100,
+        defaultAISettings.aiEmbeddingSearchMinMatchPercent,
+      );
+      if (value !== normalized) this.settings.aiEmbeddingSearchMinMatchPercent.val = normalized;
     });
     van.derive(() => {
       const value = this.settings.aiMaxToolRounds.val;
@@ -287,7 +299,6 @@ export default class AIPlugin extends Plugin {
     this.bindAISettings();
     if (this.settings.aiApiKey.val) void this.refreshAvailableModels();
     this.registerPalette(AICategoryID, ({ state }) => new AICommandPalette(state, this));
-    this.registerView(AIStudyViewID, () => new AIStudyView(this));
     this.registerView(AIChatViewID, () => new AIChatView(this));
     this.registerSiftVersesWithLLMTool();
     this.registerPalette(
@@ -297,6 +308,63 @@ export default class AIPlugin extends Plugin {
   }
 
   private registerAISettingsPage(): void {
+    const embeddingSearchItems = van.derive((): SettingsEntry[] => {
+      const options: DropdownOption[] = [
+        { label: "Automatic (best available)", value: AUTO_EMBEDDING_MODEL },
+        ...this.availableEmbeddingModels.val,
+      ];
+      const selectedModel = this.settings.aiEmbeddingSearchModel.val;
+      if (!options.some(option => option.value === selectedModel)) {
+        options.unshift({ label: `${selectedModel} (Unavailable)`, value: selectedModel });
+      }
+
+      return [
+        {
+          kind: "setting",
+          label: "Embedding Model",
+          description: "Choose an embedding index; refresh the list below to load installed models",
+          type: "select",
+          value: this.settings.aiEmbeddingSearchModel,
+          options,
+        },
+        {
+          kind: "setting",
+          label: "Embedding Dimensions",
+          description: "Set a smaller vector size (0 uses the index's full size; maximum 4096)",
+          type: "number",
+          value: this.settings.aiEmbeddingSearchDimensions,
+        },
+        {
+          kind: "setting",
+          label: "Maximum Passages",
+          description: "Number of top matches to retrieve for a search (1-50)",
+          type: "number",
+          value: this.settings.aiEmbeddingSearchMaxResults,
+        },
+        {
+          kind: "setting",
+          label: "Minimum Match Strength",
+          description: "Hide results below this similarity percentage",
+          type: "range",
+          value: this.settings.aiEmbeddingSearchMinMatchPercent,
+          min: 0,
+          max: 100,
+        },
+        {
+          kind: "action",
+          label: "Refresh Indexed Embedding Models",
+          description:
+            this.embeddingModelsError.val ||
+            (this.embeddingModelsLoading.val
+              ? "Loading models from the installed index"
+              : this.availableEmbeddingModels.val.length > 0
+                ? `${this.availableEmbeddingModels.val.length} indexed model choices found`
+                : "Load available model choices from the installed index"),
+          click: () => void this.refreshAvailableEmbeddingModels(),
+        },
+      ];
+    });
+
     this.registerSettingPage({
       id: AISettingsID,
       label: "Assistant",
@@ -352,6 +420,12 @@ export default class AIPlugin extends Plugin {
             value: this.settings.aiMaxToolRounds,
           },
           {
+            kind: "page",
+            label: "Embedding Search",
+            description: "Tune how semantic passage searches are ranked and displayed",
+            items: embeddingSearchItems,
+          },
+          {
             kind: "action",
             label: "Refresh Available Models",
             description:
@@ -397,6 +471,22 @@ export default class AIPlugin extends Plugin {
         ];
       }),
     });
+  }
+
+  private async refreshAvailableEmbeddingModels(): Promise<void> {
+    if (this.embeddingModelsLoading.val) return;
+    this.embeddingModelsLoading.val = true;
+    this.embeddingModelsError.val = "";
+    try {
+      this.availableEmbeddingModels.val = await this.embeddingSearchDB.getAvailableModels();
+      if (this.availableEmbeddingModels.val.length === 0) {
+        this.embeddingModelsError.val = "No indexed embedding models were found";
+      }
+    } catch {
+      this.embeddingModelsError.val = "Could not load indexed embedding models";
+    } finally {
+      this.embeddingModelsLoading.val = false;
+    }
   }
 
   private bindAISettings(): void {
@@ -537,10 +627,6 @@ export default class AIPlugin extends Plugin {
     this.settingsError.val = "";
   }
 
-  openStudyView(): void {
-    this.app.workspace.layout.findOrCreateViewById(AIStudyViewID);
-  }
-
   openAIChatView(): void {
     this.app.workspace.layout.findOrCreateViewById(AIChatViewID);
   }
@@ -548,123 +634,6 @@ export default class AIPlugin extends Plugin {
   getMaxCompletionTokens(): number | undefined {
     const limit = this.settings.aiMaxTokens.val;
     return limit === 0 ? undefined : limit;
-  }
-
-  isKnowledgeBaseAvailable(): boolean {
-    return !!this.getKnowledgeBasePlugin();
-  }
-
-  isCrossReferenceAvailable(): boolean {
-    return !!this.getTSKPlugin();
-  }
-
-  async buildStudyEntry(
-    question: string,
-    options: { useLLMSifting?: boolean } = {},
-  ): Promise<StudyBuildResult> {
-    const normalizedQuestion = question.replace(/\s+/g, " ").trim();
-    const scoredMatches = this.findRelevantVersesWithScores(normalizedQuestion);
-    let primaryVerses = scoredMatches.slice(0, 8).map(match => match.verse);
-    let usedLLMSifting = false;
-
-    if (options.useLLMSifting && primaryVerses.length > 0) {
-      const siftedVerses = await this.siftVersesWithLLM(normalizedQuestion, scoredMatches, 8);
-      if (siftedVerses.length > 0) {
-        primaryVerses = siftedVerses;
-        usedLLMSifting = true;
-      }
-    }
-
-    const crossReferences = this.findCrossReferences(primaryVerses, 16);
-    const topicTitle = this.studyTitleForQuestion(normalizedQuestion);
-    const content = this.buildKnowledgeBaseContent(normalizedQuestion, primaryVerses, crossReferences);
-    const combinedVerses = [...primaryVerses, ...crossReferences.map(range => range.start)];
-
-    let knowledgeBaseTopicId: number | null = null;
-    let knowledgeBaseTopicTitle: string | null = null;
-
-    const knowledgeBase = this.getKnowledgeBasePlugin();
-    if (knowledgeBase) {
-      const topic = knowledgeBase.createTopic(topicTitle, content, combinedVerses);
-      knowledgeBaseTopicId = topic.id;
-      knowledgeBaseTopicTitle = topic.title.val;
-    }
-
-    return {
-      question: normalizedQuestion,
-      primaryVerses,
-      crossReferences,
-      knowledgeBaseTopicId,
-      knowledgeBaseTopicTitle,
-      usedLLMSifting,
-    };
-  }
-
-  openKnowledgeBaseTopic(topicId: number): void {
-    const knowledgeBase = this.getKnowledgeBasePlugin();
-    if (!knowledgeBase) return;
-    knowledgeBase.openView({ topic: topicId });
-  }
-
-  private getTSKPlugin(): TSK | null {
-    const plugin = this.app.plugins.plugins.get("tsk");
-    if (!plugin) return null;
-    if (plugin instanceof TSK) return plugin;
-
-    const maybeTSK = plugin as unknown as Partial<TSK>;
-    return typeof maybeTSK.crossRefsForVerse === "function" ? (plugin as TSK) : null;
-  }
-
-  private getKnowledgeBasePlugin(): KnowledgeBasePlugin | null {
-    const plugin = this.app.plugins.plugins.get("knowledge-base");
-    if (!plugin) return null;
-    if (plugin instanceof KnowledgeBasePlugin) return plugin;
-
-    const maybeKnowledgeBase = plugin as unknown as Partial<KnowledgeBasePlugin>;
-    return typeof maybeKnowledgeBase.createTopic === "function" ? (plugin as KnowledgeBasePlugin) : null;
-  }
-
-  private studyTitleForQuestion(question: string): string {
-    const compact = question.trim();
-    const shortened = compact.length > 72 ? `${compact.slice(0, 69)}...` : compact;
-    return `Study: ${shortened}`;
-  }
-
-  private extractKeywords(question: string): string[] {
-    return Array.from(
-      new Set(
-        question
-          .toLowerCase()
-          .match(/[a-z0-9']+/g)
-          ?.filter(word => word.length > 2 && !QUESTION_STOP_WORDS.has(word)) || [],
-      ),
-    ).slice(0, 10);
-  }
-
-  private findRelevantVersesWithScores(question: string): VerseScoreMatch[] {
-    const normalizedQuestion = question.toLocaleLowerCase("en");
-    const keywords = this.extractKeywords(question);
-    const runtime = this.app.translationManager.getLoadedTranslation(this.app.translationState.val);
-    if (!runtime) return [];
-
-    const results: VerseScoreMatch[] = [];
-    for (const { reference, text } of runtime.getAllVerses()) {
-      const lowerText = text.toLocaleLowerCase("en");
-      let score = normalizedQuestion.length > 7 && lowerText.includes(normalizedQuestion) ? 10 : 0;
-      for (const keyword of keywords) {
-        if (lowerText.includes(keyword)) score += keyword.length >= 6 ? 2 : 1;
-      }
-      if (score > 0) {
-        results.push({ verse: new VerseRef(reference.book, reference.chapter, reference.verse), score });
-      }
-    }
-
-    if (results.length === 0) {
-      const currentVerse = this.app.verseState.val;
-      return currentVerse ? [{ verse: currentVerse, score: 1 }] : [];
-    }
-    results.sort((a, b) => b.score - a.score);
-    return results.slice(0, 120);
   }
 
   private registerSiftVersesWithLLMTool(): void {
@@ -839,66 +808,6 @@ export default class AIPlugin extends Plugin {
     }
   }
 
-  private findCrossReferences(seedVerses: VerseRef[], limit: number): VerseRefRange[] {
-    const tskPlugin = this.getTSKPlugin();
-    if (!tskPlugin || seedVerses.length === 0) return [];
-
-    const primary = new Set(seedVerses.map(verse => verse.toOSIS()));
-    const seen = new Set<string>();
-    const output: VerseRefRange[] = [];
-
-    for (const verse of seedVerses) {
-      const refs = tskPlugin.crossReferenceRangesForVerse(verse);
-      for (const ref of refs) {
-        const osis = ref.toOSIS();
-        if (primary.has(osis) || seen.has(osis)) continue;
-        seen.add(osis);
-        output.push(ref);
-        if (output.length >= limit) return output;
-      }
-    }
-
-    return output;
-  }
-
-  private buildKnowledgeBaseContent(
-    question: string,
-    primaryVerses: VerseRef[],
-    crossReferences: VerseRefRange[],
-  ): string {
-    const translation = this.app.translationState.val;
-    const formatList = (references: Array<VerseRef | VerseRefRange>) => {
-      if (references.length === 0) return "- (No verses found yet)";
-      return references
-        .map(reference => {
-          const text =
-            reference instanceof VerseRefRange
-              ? this.app.translationManager.getRangeText(reference, translation)
-              : this.app.translationManager.getVerseText(reference, translation);
-          return `- ${reference.toString()} - ${text ?? ""}`;
-        })
-        .join("\n");
-    };
-
-    return [
-      `Question: ${question}`,
-      "",
-      "Use the verses below to reason through the answer yourself.",
-      "",
-      "Primary verses:",
-      formatList(primaryVerses),
-      "",
-      "Cross references:",
-      formatList(crossReferences),
-      "",
-      "Study prompts:",
-      "- What repeated themes appear across these verses?",
-      "- What does each verse reveal about God's character and intent?",
-      "- How do the cross references clarify or challenge your first interpretation?",
-      "- Write your own conclusion in your words after comparing all passages.",
-    ].join("\n");
-  }
-
   async setChatEndpoint(value: string): Promise<void> {
     const endpoint = validateChatEndpoint(value);
     this.settings.aiEndpoint.val = endpoint;
@@ -967,9 +876,9 @@ export default class AIPlugin extends Plugin {
 }
 
 /**
- * Command-palette category for AI questions, chat, and study workflows.
+ * Command-palette category for AI questions, chat, and passage search.
  *
- * It links to the AI settings page and the chat/study views, while the current
+ * It links to the AI settings page and chat view, while the current
  * query can be sent as a question. Replies stream into reactive in-flight state
  * and completed answers remain available as palette items.
  *
@@ -1011,15 +920,6 @@ class AICommandPalette extends CommandCategory<string> {
         description: "Ask questions about Scripture and explore the answers together",
         click: () => {
           this.plugin.openAIChatView();
-          return true;
-        },
-      });
-
-      items.push({
-        title: "Create Study Notes",
-        description: "Gather passages and related references around a question",
-        click: () => {
-          this.plugin.openStudyView();
           return true;
         },
       });
@@ -1107,146 +1007,5 @@ class AICommandPalette extends CommandCategory<string> {
         return false;
       },
     };
-  }
-}
-
-/**
- * Workspace view that builds a topical study from a user's Bible question.
- *
- * The view delegates scoring, optional LLM sifting, cross-reference lookup, and
- * Knowledge Base creation to `AIPlugin.buildStudyEntry()`. It displays primary
- * verses and cross-references and lets the user navigate to a verse or saved
- * Knowledge Base topic.
- *
- * @remarks
- * Question, run status, and results are transient VanJS state owned by this view;
- * they are not serialized as `View` state. An LLM key is only needed when the
- * optional sifting path is requested; basic local scoring can run without it.
- *
- * @see AIPlugin.buildStudyEntry
- * @see AIChatView
- */
-class AIStudyView extends View {
-  readonly viewTypeId = AIStudyViewID;
-  private question = van.state("");
-  private status = van.state("Ask a question to collect useful material for later");
-  private isRunning = van.state(false);
-  private useLLMSifting = van.state(false);
-  private result = van.state<StudyBuildResult | null>(null);
-
-  constructor(private plugin: AIPlugin) {
-    super("Study Notes", {});
-  }
-
-  create(): HTMLElement {
-    return div(
-      { class: "ai-study-view" },
-      h3("Gather Passage References"),
-      p("Ask a Bible question to find supporting material and keep it for later"),
-      textarea({
-        rows: 4,
-        placeholder: "Ask about forgiveness and repentance",
-        value: () => this.question.val,
-        oninput: event => (this.question.val = (event.target as HTMLTextAreaElement).value),
-      }),
-      label(
-        { style: "display:flex; gap:8px; margin-top:8px; align-items:center;" },
-        input({
-          type: "checkbox",
-          checked: () => this.useLLMSifting.val,
-          oninput: event => (this.useLLMSifting.val = (event.target as HTMLInputElement).checked),
-        }),
-        "Use AI to Select Relevant Passages (Optional)",
-      ),
-      div(
-        { style: "display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;" },
-        button(
-          {
-            disabled: () => this.isRunning.val,
-            onclick: () => this.runStudyBuild(),
-          },
-          "Create Study Notes",
-        ),
-        button(
-          {
-            onclick: () => this.plugin.openStudyView(),
-          },
-          "Show Study Notes",
-        ),
-        button(
-          {
-            onclick: () => this.plugin.openAIChatView(),
-          },
-          "Continue in Study Chat",
-        ),
-      ),
-      p(() => this.status.val),
-      () => {
-        const result = this.result.val;
-        if (!result) return null;
-
-        return div(
-          h3("Primary Verses"),
-          ul(
-            ...result.primaryVerses.map(verse =>
-              li(
-                {
-                  onclick: () => (this.plugin.app.verseState.val = verse),
-                  style: "cursor:pointer;",
-                },
-                `${verse.toString()} - ${this.plugin.app.translationManager.getVerseText(verse, this.plugin.app.translationState.val) ?? ""}`,
-              ),
-            ),
-          ),
-          h3("Cross References"),
-          ul(
-            ...result.crossReferences.map(range =>
-              li(
-                {
-                  onclick: () => (this.plugin.app.verseState.val = range.start),
-                  style: "cursor:pointer;",
-                },
-                `${range.toString()} - ${this.plugin.app.translationManager.getRangeText(range, this.plugin.app.translationState.val) ?? ""}`,
-              ),
-            ),
-          ),
-          result.knowledgeBaseTopicId !== null
-            ? button(
-                {
-                  onclick: () => this.plugin.openKnowledgeBaseTopic(result.knowledgeBaseTopicId as number),
-                },
-                "Open Saved Notes",
-              )
-            : p("The results are ready to review, but saving is unavailable right now"),
-        );
-      },
-    );
-  }
-
-  private async runStudyBuild(): Promise<void> {
-    const question = this.question.val.trim();
-    if (!question) {
-      this.status.val = "Type a question to find relevant material";
-      return;
-    }
-
-    this.isRunning.val = true;
-    this.status.val = "Finding relevant material";
-    try {
-      const result = await this.plugin.buildStudyEntry(question, {
-        useLLMSifting: this.useLLMSifting.val,
-      });
-      this.result.val = result;
-
-      if (result.knowledgeBaseTopicId !== null) {
-        this.status.val = `Collected ${result.primaryVerses.length + result.crossReferences.length} items for later`;
-      } else {
-        this.status.val = "The results were found, but saving is unavailable right now";
-      }
-    } catch {
-      this.status.val = "Could not save these results. Check your settings and try again";
-    } finally {
-      this.isRunning.val = false;
-    }
   }
 }
